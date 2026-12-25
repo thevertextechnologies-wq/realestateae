@@ -4,17 +4,16 @@ import type { Assistant, Chat, Database, DealDocument, FollowUp, Message, Pipeli
 import type { Chat as ChatRow, Message as MessageRow, User } from "@/generated/prisma/client";
 import { db } from "./db";
 import { refuse } from "./errors";
+import { dateOnly, isManager } from "./people";
+import { loadWorkspace } from "./workspace";
 import { serverOnline } from "./whatsapp/link";
 
-export const isManager = (u: User) => u.role === "OWNER" || u.role === "MANAGER";
-export const dateOnly = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
-export const toDate = (day: string | null | undefined) => (day ? new Date(`${day}T00:00:00Z`) : null);
 
 const publicUser = (u: User): PublicUser => ({
   id: u.id, name: u.name, email: u.email, phone: u.phone, role: u.role, jobTitle: u.jobTitle, brn: u.brn, brnExpiry: dateOnly(u.brnExpiry) ?? "", active: u.active,
   whatsapp: { status: u.whatsappNumber ? "CONNECTED" : "DISCONNECTED", number: u.whatsappNumber ?? "", connectedAt: u.whatsappConnectedAt?.getTime() ?? null, live: u.whatsappLive }, aiMode: u.aiMode, aiCalls: u.aiCalls,
 });
-const toChat = (c: ChatRow, last?: MessageRow & { voice: object | null }): Chat => ({ id: c.id, userId: c.userId, clientId: c.clientId, aiMode: c.aiMode, handover: c.handover, draft: c.draft, unread: c.unread, clientWrote: c.clientWrote, last: last ? toMessage(last) : null });
+const toChat = (c: ChatRow, last?: MessageRow & { voice: object | null }): Chat => ({ id: c.id, userId: c.userId, clientId: c.clientId, aiMode: c.aiMode, handover: c.handover, draft: c.draft, unread: c.unread, clientWrote: c.clientWrote, memory: c.memory as Chat["memory"], last: last ? toMessage(last) : null });
 const sound = { voice: { select: { messageId: true } } } as const;
 const toMessage = (m: MessageRow & { voice: object | null }): Message => ({ voice: !!m.voice, delivery: m.delivery, id: m.id, author: m.author, body: m.body, at: m.at.getTime() });
 
@@ -31,7 +30,7 @@ export async function loadState(me: User): Promise<Database> {
   const own = ownTalks(me);
   const reports = may("/reports");
   const newest = { createdAt: "desc" } as const;
-  const [link, online, senders, company, users, clients, leads, listings, viewings, deals, tasks, chats, calls, activity, sent, missed, pipelines, followUps] = await Promise.all([
+  const [link, online, senders, company, users, clients, leads, listings, viewings, deals, tasks, chats, calls, activity, sent, missed, pipelines, followUps, workspace] = await Promise.all([
     db.whatsAppLink.findUnique({ where: { userId: me.id } }),
     serverOnline(),
     db.unknownSender.findMany({ where: { userId: me.id, hidden: false }, orderBy: { at: "desc" }, take: 50 }),
@@ -50,12 +49,14 @@ export async function loadState(me: User): Promise<Database> {
     reports ? db.call.groupBy({ by: ["userId"], where: { companyId, outcome: "MISSED" }, _count: true }) : [],
     may("/follow-ups") ? db.pipeline.findMany({ where: { companyId, OR: [{ userId: null }, { userId: me.id }] }, orderBy: { createdAt: "asc" } }) : [],
     may("/follow-ups") ? db.followUp.findMany({ where: me.role === "AGENT" ? { companyId, userId: me.id } : { companyId }, orderBy: { createdAt: "desc" }, take: 500, include: { pipeline: true } }) : [],
+    loadWorkspace(me),
   ]);
   // Chats and calls stay readable after a client moved to a colleague.
   const talking = [...chats, ...calls].map((x) => x.client).filter((c) => !clients.some((k) => k.id === c.id));
   const known = [...clients, ...new Map(talking.map((c) => [c.id, c])).values()];
   const talksWith = new Set([...chats, ...calls].map((x) => x.clientId));
   return {
+    ...workspace,
     currentUserId: me.id,
     company: { name: company.name, orn: company.orn, trn: company.trn, phone: company.phone, address: company.address, permitWarningDays: company.permitWarningDays, defaultCommission: company.defaultCommission, defaultAgentShare: company.defaultAgentShare },
     assistant: { ...(company.assistant as Assistant), instructions: (company.assistant as Partial<Assistant>).instructions ?? "" },

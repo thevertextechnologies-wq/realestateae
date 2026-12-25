@@ -15,7 +15,7 @@ async function main() {
   if (!email || !password) throw new Error("Set SEED_OWNER_EMAIL and SEED_OWNER_PASSWORD in .env.local");
   if (await db.user.findUnique({ where: { email } })) return console.log("The owner already exists. Nothing was changed.");
   await db.company.create({ data: {
-    name: "Vertex Estate", assistant,
+    name: "Vertex Estate", assistant, rooms: { create: { name: "Everyone", everyone: true } },
     users: { create: { name: "Owner", email, role: "OWNER", jobTitle: "Owner", passwordHash: await hashPassword(passwordSchema.parse(password)), mustChangePassword: false } },
   } });
   console.log("Company and owner created.");

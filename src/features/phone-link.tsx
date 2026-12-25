@@ -24,13 +24,13 @@ export function PhoneLinkCard() {
       <div className="space-y-4">
         {link.problem && !linking && <Alert>{link.problem}</Alert>}
         {on && <dl className="grid grid-cols-2 gap-4"><Fact label="Number">{me.whatsapp.number}</Fact><Fact label={live ? "Linked since" : "Turned on"}>{day(me.whatsapp.connectedAt ? isoDay(me.whatsapp.connectedAt) : null)}</Fact></dl>}
-        {live && !link.serverOnline && <Alert tone="gold">The WhatsApp server is not running, so nothing arrives and nothing is sent. Messages you write wait until it is back.</Alert>}
+        {live && !link.serverOnline && <Alert tone="gold">The WhatsApp server is not running, so nothing arrives and nothing is sent. Double-click “start-whatsapp.cmd” on the office computer. Messages you write wait until it is back.</Alert>}
         {linking && <div className="inset-panel rounded-2xl p-4 text-sm">
           {link.qr ? <div className="flex flex-wrap items-center gap-5">
             {/* eslint-disable-next-line @next/next/no-img-element -- a picture made on the spot, not a file */}
             <img src={link.qr} alt="QR code to link your phone" width={220} height={220} className="rounded-xl bg-white" />
             <ol className="min-w-48 flex-1 list-decimal space-y-2 ps-5"><li>Open WhatsApp on your phone.</li><li>Tap <b>Linked devices</b>, then <b>Link a device</b>.</li><li>Point the phone at this code. It changes every few seconds.</li></ol>
-          </div> : <p role="status">{link.serverOnline ? "Getting your QR code…" : "The WhatsApp server is not running. Start it with “npm run whatsapp”, and the QR code shows up here."}</p>}
+          </div> : <p role="status">{link.serverOnline ? "Getting your QR code…" : "The WhatsApp server is not running. Double-click “start-whatsapp.cmd” in the project folder on the office computer, and the QR code shows up here by itself."}</p>}
           <TextButton className="mt-3" onClick={() => attempt(() => actions.disconnectWhatsApp())}>Cancel</TextButton>
         </div>}
         {link.status === "STOPPING" && <p role="status" className="text-sm text-muted">Ending the link…</p>}

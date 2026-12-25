@@ -2,7 +2,7 @@
 /** The browser's copy of what this person may see. The API decides everything; see src/server/actions.ts. */
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { canOpen, seesAllRecords } from "./config";
-import type { AiMode, Assistant, Call, Chat, Client, ClientKind, Company, Database, DealStage, Lead, LeadStage, Listing, Message, Pipeline, Source, Task, TaskStatus, User, ViewingStatus } from "./types";
+import type { AiMode, Assistant, BoardCard, Call, Chat, Client, ClientKind, Company, Database, DealStage, Lead, LeadStage, Listing, Message, Pipeline, Source, Task, TaskStatus, Ticket, TicketStatus, User, ViewingStatus } from "./types";
 
 type Snapshot = { data: Database | null; error: string };
 let snap: Snapshot = { data: null, error: "" };
@@ -149,6 +149,34 @@ export const actions = {
   saveTask: (input: Omit<Task, "id" | "createdAt">, id?: string) => call("saveTask", { ...input, id }),
   moveTask: (id: string, status: TaskStatus) => call("moveTask", { id, status }, (d) => ({ ...d, tasks: patch(d.tasks, id, { status }) })),
   deleteTask: (id: string) => call("deleteTask", { id }),
+  addMemory: (chatId: string, text: string) => call("addMemory", { chatId, text }),
+  forgetMemory: (chatId: string, id: string) => call("forgetMemory", { chatId, id }),
+  createRoom: (name: string, memberIds: string[]) => call("createRoom", { name, memberIds }),
+  openDirect: (userId: string) => call("openDirect", { userId }),
+  addToRoom: (roomId: string, userId: string) => call("addToRoom", { roomId, userId }),
+  leaveRoom: (roomId: string) => call("leaveRoom", { roomId }),
+  sendToRoom: (roomId: string, body: string) => call("sendToRoom", { roomId, body }),
+  readRoom: (roomId: string) => call("readRoom", { roomId }, (d) => ({ ...d, rooms: patch(d.rooms, roomId, { unread: 0 }) })),
+  saveBoard: (name: string, id?: string) => call("saveBoard", { name, id }),
+  deleteBoard: (id: string) => call("deleteBoard", { id }),
+  saveList: (input: { id?: string; boardId?: string; name: string }) => call("saveList", input),
+  moveList: (id: string, by: 1 | -1) => call("moveList", { id, by }),
+  deleteList: (id: string) => call("deleteList", { id }),
+  saveCard: (input: Omit<BoardCard, "id" | "comments"> & { id?: string }) => call("saveCard", input),
+  moveCard: (id: string, listId: string, beforeId: string | null) => call("moveCard", { id, listId, beforeId }, (d) => ({ ...d, boards: d.boards.map((b) => {
+    const card = b.lists.flatMap((l) => l.cards).find((c) => c.id === id);
+    if (!card || id === beforeId) return b;
+    return { ...b, lists: b.lists.map((l) => {
+      const cards = l.cards.filter((c) => c.id !== id);
+      if (l.id === listId) { const at = cards.findIndex((c) => c.id === beforeId); cards.splice(at < 0 ? cards.length : at, 0, { ...card, listId }); }
+      return { ...l, cards };
+    }) };
+  }) })),
+  deleteCard: (id: string) => call("deleteCard", { id }),
+  commentCard: (id: string, body: string) => call("commentCard", { id, body }),
+  saveTicket: (input: Pick<Ticket, "title" | "details" | "kind" | "priority" | "assigneeId"> & { id?: string }) => call("saveTicket", input),
+  setTicketStatus: (id: string, status: TicketStatus) => call("setTicketStatus", { id, status }, (d) => ({ ...d, tickets: patch(d.tickets, id, { status }) })),
+  commentTicket: (id: string, body: string) => call("commentTicket", { id, body }),
   saveUser: (input: UserInput) => call("saveUser", input),
   resetPassword: (id: string, password: string) => call("resetPassword", { id, password }),
   deactivateUser: (id: string, handTo: string) => call("deactivateUser", { id, handTo }),

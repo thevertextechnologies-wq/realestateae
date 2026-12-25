@@ -10,7 +10,7 @@ import { BarTable, Card, Empty, PageHeader } from "@/components/ui";
 import { commission } from "./deals";
 
 export function DashboardView() {
-  const { me, leads, everyone: clients, chats, calls, viewings, deals, tasks, listings, users, company, activity } = useVisible();
+  const { me, leads, everyone: clients, chats, calls, viewings, deals, tasks, listings, users, company, activity, rooms, tickets, boards } = useVisible();
   const now = useNow(), today = isoDay(now);
   const may = (path: string) => canOpen(me.role, path);
   const nameOf = (id?: string) => clients.find((c) => c.id === id)?.name ?? "Client";
@@ -26,6 +26,9 @@ export function DashboardView() {
       return { key: l.id, href: `/listings/${l.id}`, text: `${l.ref}: ${state === "MISSING" ? "no permit" : state === "EXPIRED" ? "permit expired" : "permit ends soon"}`, note: state === "EXPIRING" ? `${daysBetween(today, l.permitExpiry)} days left` : "Cannot be advertised", urgent: state === "EXPIRED" && l.status === "PUBLISHED" };
     }) : []),
     ...(may("/team") ? users.filter((u) => u.active && u.brnExpiry && daysBetween(today, u.brnExpiry) <= 30).map((u) => ({ key: u.id, href: "/team", text: `${u.name}: broker card`, note: `Expires ${day(u.brnExpiry)}`, urgent: u.brnExpiry < today })) : []),
+    ...rooms.filter((r) => r.unread).map((r) => ({ key: r.id, href: `/team-chat/${r.id}`, text: r.kind === "DIRECT" ? `Message from ${users.find((u) => u.id === r.last?.userId)?.name ?? "a colleague"}` : `New in ${r.name}`, note: r.last?.body ?? "", urgent: false })),
+    ...tickets.filter((t) => t.assigneeId === me.id && t.status !== "CLOSED").map((t) => ({ key: t.id, href: "/tickets", text: `Ticket #${t.number}: ${t.title}`, note: `Open for ${ago(t.createdAt, now)}`, urgent: t.priority === "HIGH" })),
+    ...boards.flatMap((b) => b.lists.slice(0, -1).flatMap((l) => l.cards.filter((c) => c.assigneeId === me.id && c.dueOn && c.dueOn <= today).map((c) => ({ key: c.id, href: "/boards", text: c.title, note: `${b.name}, ${c.dueOn! < today ? `was due ${day(c.dueOn)}` : "due today"}`, urgent: c.dueOn! < today })))),
     ...tasks.filter((t) => t.assigneeId === me.id && t.status !== "DONE" && t.dueOn && t.dueOn <= today).map((t) => ({ key: t.id, href: "/tasks", text: t.title, note: t.dueOn! < today ? `Was due ${day(t.dueOn)}` : "Due today", urgent: t.dueOn! < today })),
   ].sort((a, b) => Number(!!b.urgent) - Number(!!a.urgent));
 

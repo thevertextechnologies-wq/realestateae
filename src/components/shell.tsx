@@ -60,10 +60,12 @@ function Guard({ children }: { children: ReactNode }) {
 
 function Nav({ onNavigate }: { onNavigate: () => void }) {
   const path = usePathname();
-  const { me, chats, leads, tasks } = useVisible();
+  const { me, chats, leads, tasks, rooms, tickets } = useVisible();
   const today = isoDay(useNow());
   const badges: Record<string, number> = {
     "/inbox": chats.filter((c) => c.userId === me.id && c.unread).length,
+    "/team-chat": rooms.filter((r) => r.unread).length,
+    "/tickets": tickets.filter((t) => t.assigneeId === me.id && t.status !== "CLOSED").length,
     "/leads": leads.filter((l) => l.stage === "NEW").length,
     "/tasks": tasks.filter((t) => t.assigneeId === me.id && t.status !== "DONE" && t.dueOn && t.dueOn <= today).length,
   };

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, Bot, Check, CheckCheck, CircleAlert, Clock, FlaskConical, MessageCircle, PhoneMissed, Plus, ScrollText, Send } from "lucide-react";
+import { ArrowLeft, Bot, Check, CheckCheck, CircleAlert, Clock, FlaskConical, MessageCircle, PhoneMissed, Plus, ScrollText, Send, X } from "lucide-react";
 import { aiModeHelp, aiModeLabels, canOpen, clientKinds, languages, stageLabels } from "@/lib/config";
 import { ago, callLength, cn, dateTime, shortMoney } from "@/lib/format";
 import { actions, effectiveAiMode, useMessages, useNow, useVisible } from "@/lib/store";
@@ -105,6 +105,7 @@ function Thread({ chat }: { chat: Chat }) {
   const [sending, setSending] = useState(false);
   const [demo, setDemo] = useState(false);
   const [addLead, setAddLead] = useState(false);
+  const [noting, setNoting] = useState(false);
   const end = useRef<HTMLDivElement>(null);
   const client = everyone.find((c) => c.id === chat.clientId);
   const owner = users.find((u) => u.id === chat.userId)!;
@@ -177,11 +178,16 @@ function Thread({ chat }: { chat: Chat }) {
       <aside className="min-h-0 space-y-5 overflow-y-auto border-s border-line p-4 max-xl:hidden">
         <dl className="space-y-3"><Fact label="Type">{clientKinds[client.kind]}</Fact><Fact label="Language">{client.language}</Fact><Fact label="Notes">{client.notes || "–"}</Fact></dl>
         {canOpen(me.role, "/clients") && <Link href={`/clients/${client.id}`} className="block text-sm font-semibold text-brand hover:underline">Open profile</Link>}
+        <div><h2 className="mb-2 text-sm font-semibold">What the AI remembers</h2>
+          <ul className="space-y-2 text-sm">{chat.memory.map((m) => <li key={m.id} className="flex items-start gap-2 rounded-2xl bg-sky-soft p-3"><span className="min-w-0 flex-1 break-words">{m.text}</span>{mine && <button type="button" aria-label={`Forget: ${m.text}`} onClick={() => attempt(() => actions.forgetMemory(chat.id, m.id))} className="text-muted hover:text-brand"><X size={14} /></button>}</li>)}</ul>
+          {!chat.memory.length && <p className="text-sm text-muted">Nothing yet. The AI writes down what matters about this client.</p>}
+          {mine && <TextButton onClick={() => setNoting(true)}>Add</TextButton>}</div>
         <div><h2 className="mb-2 text-sm font-semibold">Calls</h2>{theirCalls.length ? <ul className="space-y-2 text-sm">{theirCalls.slice(0, 5).map((c) => <li key={c.id} className="rounded-2xl bg-teal-soft p-3"><span className="flex justify-between gap-2 font-semibold"><span>{c.outcome === "MISSED" ? "Missed" : callLength(c.seconds)}</span><span className="font-normal text-muted">{dateTime(c.at)}</span></span>{c.summary}</li>)}</ul> : <p className="text-sm text-muted">No calls yet.</p>}</div>
         {canOpen(me.role, "/leads") && <div><h2 className="mb-2 text-sm font-semibold">Leads</h2>
           <ul className="space-y-2">{theirLeads.map((l) => <li key={l.id}><Link href={`/leads/${l.id}`} className="inset-panel block rounded-2xl p-3 text-sm hover:border-gold"><span className="block font-semibold">{l.area}</span><span className="flex items-center justify-between gap-2 text-muted">{shortMoney(l.budget)}<Badge tone={stageTones[l.stage]}>{stageLabels[l.stage]}</Badge></span></Link></li>)}</ul>
           <TextButton onClick={() => setAddLead(true)}>Add lead</TextButton></div>}
       </aside>
+      {noting && <Modal title="Tell the AI about this client" onClose={() => setNoting(false)}><Form submitLabel="Save" onCancel={() => setNoting(false)} onSubmit={async (v) => { await actions.addMemory(chat.id, v.text); setNoting(false); }}><Field label="What should it remember?" hint="The AI uses it in this chat. Only you can see it."><Textarea name="text" required minLength={2} maxLength={300} placeholder="Moves in March, two children, pays cash" /></Field></Form></Modal>}
       {addLead && <LeadModal clientId={client.id} onClose={() => setAddLead(false)} />}
       {demo && (
         <Modal title={`Write as ${client.name}`} onClose={() => setDemo(false)}>

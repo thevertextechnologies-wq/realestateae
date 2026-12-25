@@ -1,4 +1,4 @@
-import { BarChart3, Bot, Building2, CalendarDays, Contact, Handshake, KanbanSquare, LayoutDashboard, MessageCircle, Phone, Repeat, ScrollText, Settings, Target, Users, type LucideIcon } from "lucide-react";
+import { BarChart3, Bot, Building2, CalendarDays, Contact, Handshake, KanbanSquare, LayoutDashboard, LifeBuoy, ListChecks, MessageCircle, MessagesSquare, Phone, Repeat, ScrollText, Settings, Target, Users, type LucideIcon } from "lucide-react";
 
 /** Every section has its own colour, the same in the menu, the page title and its cards. */
 export const sectionColors = {
@@ -26,8 +26,13 @@ export const navigation: { title: string; items: Section[] }[] = [
     { href: "/viewings", label: "Viewings", icon: CalendarDays, color: "violet" },
     { href: "/deals", label: "Deals", icon: Handshake, color: "green" },
   ] },
+  { title: "Team work", items: [
+    { href: "/team-chat", label: "Team chat", icon: MessagesSquare, color: "violet" },
+    { href: "/boards", label: "Boards", icon: KanbanSquare, color: "blue" },
+    { href: "/tickets", label: "Tickets", icon: LifeBuoy, color: "red" },
+  ] },
   { title: "Company", items: [
-    { href: "/tasks", label: "Tasks", icon: KanbanSquare, color: "blue" },
+    { href: "/tasks", label: "Tasks", icon: ListChecks, color: "blue" },
     { href: "/team", label: "Team", icon: Users, color: "violet" },
     { href: "/reports", label: "Reports", icon: BarChart3, color: "teal" },
     { href: "/assistant", label: "AI assistant", icon: Bot, color: "gold" },

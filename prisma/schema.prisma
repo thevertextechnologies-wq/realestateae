@@ -149,11 +149,15 @@ model Company {
   /// Last numbers given out.
   listingCounter    Int      @default(1000)
   dealCounter       Int      @default(200)
+  ticketCounter     Int      @default(0)
   /// The AI assistant's settings, checked by the API before saving.
   assistant         Json
   createdAt         DateTime @default(now())
 
   users     User[]
+  rooms     Room[]
+  boards    Board[]
+  tickets   Ticket[]
   pipelines Pipeline[]
   followUps FollowUp[]
   clients   Client[]
@@ -194,22 +198,29 @@ model User {
   aiInstructions      String    @default("")
   createdAt           DateTime  @default(now())
 
-  sessions  Session[]
-  clients   Client[]
-  leads     Lead[]
-  listings  Listing[]
-  viewings  Viewing[]
-  deals     Deal[]
-  tasks     Task[]
-  chats     Chat[]
-  calls     Call[]
-  activity  Activity[]
-  aiRuns    AiRun[]
-  link      WhatsAppLink?
-  linkKeys  WhatsAppKey[]
-  senders   UnknownSender[]
-  pipelines Pipeline[]
-  followUps FollowUp[]
+  sessions     Session[]
+  rooms        RoomMember[]
+  roomMessages RoomMessage[]
+  boards       Board[]
+  cards        Card[]
+  comments     Comment[]
+  ticketsMade  Ticket[]        @relation("made")
+  ticketsGiven Ticket[]        @relation("given")
+  clients      Client[]
+  leads        Lead[]
+  listings     Listing[]
+  viewings     Viewing[]
+  deals        Deal[]
+  tasks        Task[]
+  chats        Chat[]
+  calls        Call[]
+  activity     Activity[]
+  aiRuns       AiRun[]
+  link         WhatsAppLink?
+  linkKeys     WhatsAppKey[]
+  senders      UnknownSender[]
+  pipelines    Pipeline[]
+  followUps    FollowUp[]
 
   @@index([companyId])
 }
@@ -413,6 +424,8 @@ model Chat {
   /// Why the AI stepped back.
   handover      String?
   draft         String?
+  /// [{ id, text, at }] What the AI keeps in mind about this client.
+  memory        Json     @default("[]")
   unread        Int      @default(0)
   /// The client has written at least once, so we may answer.
   clientWrote   Boolean  @default(false)
@@ -668,4 +681,145 @@ model FollowUp {
   @@unique([pipelineId, leadId])
   @@index([userId, status, nextAt])
   @@index([clientId, status])
+}
+
+/// A chat between colleagues.
+model Room {
+  id        String   @id @default(cuid())
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name      String   @default("")
+  /// The whole company, also people who join later.
+  everyone  Boolean  @default(false)
+  /// Two user ids, only for a chat between two people.
+  directKey String?  @unique
+  createdAt DateTime @default(now())
+
+  members  RoomMember[]
+  messages RoomMessage[]
+
+  @@index([companyId])
+}
+
+model RoomMember {
+  roomId String
+  room   Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  userId String
+  user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  readAt DateTime @default(now())
+
+  @@id([roomId, userId])
+  @@index([userId])
+}
+
+model RoomMessage {
+  id     String   @id @default(cuid())
+  roomId String
+  room   Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  userId String
+  user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  body   String
+  at     DateTime @default(now())
+
+  @@index([roomId, at])
+}
+
+model Board {
+  id          String   @id @default(cuid())
+  companyId   String
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdById String
+  createdBy   User     @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  name        String
+  createdAt   DateTime @default(now())
+
+  lists BoardList[]
+
+  @@index([companyId])
+}
+
+model BoardList {
+  id       String @id @default(cuid())
+  boardId  String
+  board    Board  @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  name     String
+  position Int
+
+  cards Card[]
+
+  @@index([boardId, position])
+}
+
+model Card {
+  id         String    @id @default(cuid())
+  listId     String
+  list       BoardList @relation(fields: [listId], references: [id], onDelete: Cascade)
+  position   Int
+  title      String
+  details    String    @default("")
+  assigneeId String?
+  assignee   User?     @relation(fields: [assigneeId], references: [id], onDelete: SetNull)
+  dueOn      DateTime? @db.Date
+  labels     String[]
+  /// [{ id, text, done }]
+  checklist  Json      @default("[]")
+  createdAt  DateTime  @default(now())
+
+  comments Comment[]
+
+  @@index([listId, position])
+}
+
+enum TicketKind {
+  IT
+  CLIENT
+  PROPERTY
+  DOCUMENTS
+  OTHER
+}
+
+enum TicketStatus {
+  OPEN
+  WORKING
+  WAITING
+  CLOSED
+}
+
+model Ticket {
+  id          String       @id @default(cuid())
+  companyId   String
+  company     Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  number      Int
+  title       String
+  details     String       @default("")
+  kind        TicketKind
+  priority    Priority     @default(MEDIUM)
+  status      TicketStatus @default(OPEN)
+  createdById String
+  createdBy   User         @relation("made", fields: [createdById], references: [id], onDelete: Cascade)
+  assigneeId  String?
+  assignee    User?        @relation("given", fields: [assigneeId], references: [id], onDelete: SetNull)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @default(now()) @updatedAt
+  closedAt    DateTime?
+
+  comments Comment[]
+
+  @@unique([companyId, number])
+}
+
+/// Under a card or a ticket.
+model Comment {
+  id       String   @id @default(cuid())
+  cardId   String?
+  card     Card?    @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  ticketId String?
+  ticket   Ticket?  @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  userId   String
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  body     String
+  at       DateTime @default(now())
+
+  @@index([cardId, at])
+  @@index([ticketId, at])
 }

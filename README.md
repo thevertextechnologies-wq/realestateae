@@ -14,6 +14,8 @@ Built with Next.js 16, Prisma 7 and PostgreSQL.
 | WhatsApp | Real: each user links their own phone with a QR code. Needs the WhatsApp server (below). Without a phone there is a test mode |
 | Missed WhatsApp calls | Real: the AI sends a voice message |
 | AI follow-ups: pipelines of messages, voice messages and tasks | Real. By itself only while the WhatsApp server runs |
+| AI memory: what it learned about a client, per chat | Real, kept in the database |
+| Team chat, boards (like Trello) and tickets | Real |
 | AI that talks live in a WhatsApp call | Not built yet; a pipeline makes a task to call instead |
 | Listing photos | Not connected yet |
 
@@ -55,6 +57,8 @@ accepts no connections from outside.
 npm run whatsapp
 ```
 
+On Windows, double-click `start-whatsapp.cmd` instead: it also starts again after a problem.
+
 It needs `DATABASE_URL`, `WHATSAPP_SECRET`, `OPENROUTER_API_KEY` and `ELEVENLABS_API_KEY` in `.env.local`. Then each user opens
 Settings in the CRM, presses "Link my phone" and scans the code in WhatsApp under Linked devices. Only one server can run at a
 time. When it is off, nothing arrives and nothing is sent; what clients wrote meanwhile comes in when it starts again.
@@ -95,6 +99,7 @@ TEST_DATABASE_URL=postgresql://user:pass@localhost:5432/crm_test npm test
 | `src/server/agent.ts` | The AI agent: its rules and tools |
 | `src/server/ai.ts`, `voice.ts` | OpenRouter and ElevenLabs |
 | `src/server/answer.ts` | What happens after a message, voice message or missed call |
+| `src/server/workspace.ts` | Team chat, boards and tickets |
 | `src/server/follow-up.ts` | Runs the pipelines |
 | `src/server/ai-log.ts` | The AI log |
 | `whatsapp/server.ts`, `src/server/whatsapp/` | The WhatsApp server |
@@ -108,6 +113,8 @@ TEST_DATABASE_URL=postgresql://user:pass@localhost:5432/crm_test npm test
   number and name are kept, for "New numbers", and only that user sees them. Groups are ignored.
 - **Chats belong to one user**: nobody else can read them, not even the owner or a manager. That also covers calls, voice messages and
   the AI log. Only after someone is deactivated can the owner read their client chats.
+- **Inside the company**: only the people in a team chat can read it. Tickets are for the writer, the worker and managers.
+  Boards and tasks are for the whole team, so no private client details belong there.
 - **Security**: the login of a linked phone is encrypted (AES-256-GCM) with `WHATSAPP_SECRET`, which is not in the database.
   Messages themselves are stored as text. The browser may only talk to the CRM itself, and no other site can embed it.
 - **AI**: names, phone numbers and emails are removed before a message goes to OpenRouter, and only providers that do not

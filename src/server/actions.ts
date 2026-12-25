@@ -1,60 +1,21 @@
 /** Every change. Each one checks its input, the role and whose record it is, inside one transaction. */
 import { z } from "zod";
-import { Prisma, type Client, type Company, type User } from "@/generated/prisma/client";
-import { canOpen, dealDocuments, portalSources, roleLabels, stageLabels } from "@/lib/config";
-import { fromDubai, isoDay, time } from "@/lib/format";
+import { Prisma, type Client, type User } from "@/generated/prisma/client";
+import { dealDocuments, portalSources, roleLabels, stageLabels } from "@/lib/config";
+import { fromDubai, time } from "@/lib/format";
 import { permitState } from "@/lib/permit";
-import { cleanPhone } from "@/lib/phone";
-import type { Assistant, DealDocument } from "@/lib/types";
+import type { Assistant, Chat, DealDocument } from "@/lib/types";
+import { remember } from "./agent";
 import { answerClient, missedCall, personReplied, receive, speakMessage } from "./answer";
 import { runFollowUp, startFollowUp } from "./follow-up";
 import { hashPassword, notPersonal, passwordSchema } from "./auth";
-import { db, type Tx } from "./db";
+import { db } from "./db";
 import { refuse } from "./errors";
-import { dateOnly, isManager, toDate } from "./state";
+import { dateOnly, isManager, toDate } from "./people";
+import { action, activeColleague, aiMode, allow, allowRecord, clock, colleague, day, email, found, id, manager, minutesSince, optionalDay, optionalEmail, owner, phone, purpose, required, role, share, source, stage, testOnly, text, today, whole, type Context } from "./action-kit";
+import { handOverWork, workspaceActions } from "./workspace";
 import { turnOff } from "./whatsapp/link";
 
-type Context = { tx: Tx; me: User; company: Company; log: (text: string) => Promise<unknown>; /** Runs once the change is saved. */ later: (work: () => Promise<unknown>) => void };
-const action = <S extends z.ZodType>(input: S, run: (v: z.output<S>, ctx: Context) => Promise<unknown>) => ({ input, run: run as (v: unknown, ctx: Context) => Promise<unknown> });
-
-// ---------- Input ----------
-const id = z.string().min(1).max(40);
-const text = (max: number) => z.string().trim().max(max, `Use at most ${max} characters`).default("");
-const required = (label: string, max: number, min = 1) => z.string().trim().min(min, `Enter ${label}`).max(max);
-const day = z.string().refine((v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().startsWith(v), "Enter a valid date");
-const optionalDay = z.union([z.literal(""), z.null(), day]).default(null).transform((v) => v || null);
-const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Enter a valid time");
-const whole = (label: string, min = 0, max = 2_000_000_000) => z.number({ error: `Enter ${label}` }).int(`Enter ${label} as a whole number`).min(min, `Enter ${label}`).max(max, `${label} is too high`);
-const share = z.number({ error: "Enter a percentage" }).min(0).max(100, "A percentage cannot be above 100");
-const phone = z.string().transform((v, ctx) => {
-  const clean = cleanPhone(v);
-  if (!clean) { ctx.addIssue({ code: "custom", message: "Enter the phone number with its country code, for example +971 50 123 4567" }); return z.NEVER; }
-  return clean;
-});
-const email = z.string().trim().toLowerCase().max(150).pipe(z.email("Enter a valid email address"));
-const optionalEmail = z.union([z.literal(""), email]).default("");
-const role = z.enum(["OWNER", "MANAGER", "AGENT", "COORDINATOR", "ACCOUNTANT"]);
-const purpose = z.enum(["SALE", "RENT"]);
-const source = z.enum(["PROPERTY_FINDER", "BAYUT", "DUBIZZLE", "WHATSAPP", "WEBSITE", "REFERRAL", "WALK_IN"]);
-const stage = z.enum(["NEW", "CONTACTED", "VIEWING", "OFFER", "WON", "LOST"]);
-const aiMode = z.enum(["OFF", "SUGGEST", "AUTO"]);
-
-// ---------- Rules ----------
-const found = <T>(row: T | null): T => row ?? refuse("This record no longer exists", 404);
-const allow = (me: User, path: string) => { if (!canOpen(me.role, path)) refuse("Your role does not allow this", 403); };
-/** Agents only change their own records. */
-function allowRecord(me: User, path: string, agentId: string) {
-  allow(me, path);
-  if (me.role === "AGENT" && agentId !== me.id) refuse("This belongs to another agent", 403);
-}
-const manager = (me: User) => { if (!isManager(me)) refuse("Only the owner or a manager can do this", 403); };
-const owner = (me: User) => { if (me.role !== "OWNER") refuse("Only the owner can do this", 403); };
-/** On a linked phone, a test would send the AI's answer to the real client. */
-export const testOnly = (me: User) => { if (!me.whatsappNumber) refuse("Turn on test mode in Settings first"); if (me.whatsappLive) refuse("Tests are only for test mode: your real phone is linked"); };
-const minutesSince = (d: Date) => Math.max(1, Math.round((Date.now() - d.getTime()) / 60_000));
-const today = () => isoDay(Date.now());
-const colleague = async ({ tx, me }: Context, userId: string) => found(await tx.user.findFirst({ where: { id: userId, companyId: me.companyId } }));
-const activeColleague = async (ctx: Context, userId: string) => { const u = await colleague(ctx, userId); return u.active ? u : refuse(`${u.name} is no longer active`); };
 const one = {
   client: async ({ tx, me }: Context, x: string) => found(await tx.client.findFirst({ where: { id: x, companyId: me.companyId } })),
   lead: async ({ tx, me }: Context, x: string) => found(await tx.lead.findFirst({ where: { id: x, companyId: me.companyId }, include: { client: true } })),
@@ -99,6 +60,8 @@ async function myPipeline({ tx, me }: Context, x: string) {
 }
 const chatId = z.object({ chatId: id });
 export const actions = {
+  ...workspaceActions,
+
   // ---------- Clients and leads ----------
   addClient: action(clientInput, async (v, ctx) => (await saveClient(v, ctx)).id),
   updateClient: action(clientInput.extend({ id }), async ({ id: clientId, ...v }, ctx) => (await saveClient(v, ctx, await one.client(ctx, clientId))).id),
@@ -350,6 +313,7 @@ export const actions = {
     await tx.task.updateMany({ where: { assigneeId: user.id, status: { not: "DONE" } }, data: { assigneeId: heir.id } });
     await tx.user.update({ where: { id: user.id }, data: { active: false, aiMode: "OFF", aiCalls: false } });
     await tx.followUp.updateMany({ where: { userId: user.id, status: "ACTIVE" }, data: { status: "STOPPED", reason: "The agent left" } });
+    await handOverWork(tx, user.id, heir.id);
     await turnOff(tx, user.id);
     await tx.session.deleteMany({ where: { userId: user.id } });
     await ctx.log(`deactivated ${user.name} and moved the work to ${heir.name}`);
@@ -376,7 +340,11 @@ export const actions = {
     if (link && link.status !== "OFF") return;
     await tx.whatsAppLink.upsert({ where: { userId: me.id }, create: { userId: me.id }, update: { status: "WAITING", qr: null, problem: "" } });
   }),
-  disconnectWhatsApp: action(z.object({}), async (_, ctx) => { await turnOff(ctx.tx, ctx.me.id); }),
+  disconnectWhatsApp: action(z.object({}), async (_, ctx) => {
+    // Nobody has started on it yet, so nobody needs to end it.
+    await ctx.tx.whatsAppLink.updateMany({ where: { userId: ctx.me.id, status: "WAITING" }, data: { status: "OFF" } });
+    await turnOff(ctx.tx, ctx.me.id);
+  }),
   setAutoAdd: action(z.object({ on: z.boolean() }), async (v, ctx) => { allow(ctx.me, "/clients"); await ctx.tx.user.update({ where: { id: ctx.me.id }, data: { whatsappAutoAdd: v.on } }); }),
   /** Someone wrote who is not in the CRM yet. */
   addSender: action(z.object({ id, name: required("the name", 100, 2), kind: z.enum(["BUYER", "TENANT", "OWNER", "INVESTOR"]), language: text(30) }), async (v, ctx) => {
@@ -423,6 +391,13 @@ export const actions = {
     testOnly(ctx.me);
     const said = await missedCall(ctx.tx, { ...chat, user: ctx.me, company: ctx.company });
     if (said) ctx.later(() => speakMessage(said));
+  }),
+
+  /** What the AI keeps in mind about this client, in this chat only. */
+  addMemory: action(chatId.extend({ text: required("what to remember", 300, 2) }), async (v, ctx) => { const chat = await one.ownChat(ctx, v.chatId); await remember(ctx.tx, chat.id, [v.text]); }),
+  forgetMemory: action(chatId.extend({ id }), async (v, ctx) => {
+    const chat = await one.ownChat(ctx, v.chatId);
+    await ctx.tx.chat.update({ where: { id: chat.id }, data: { memory: (chat.memory as Chat["memory"]).filter((m) => m.id !== v.id) } });
   }),
 
   // ---------- Calls ----------

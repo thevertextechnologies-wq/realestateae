@@ -144,6 +144,8 @@ export type Chat = {
   draft: string | null;
   unread: number;
   clientWrote: boolean;
+  /** What the AI keeps in mind about this client. */
+  memory: { id: string; text: string; at: number }[];
   last: Message | null;
 };
 
@@ -185,7 +187,7 @@ export type Assistant = {
 
 export type Company = { name: string; orn: string; trn: string; phone: string; address: string; permitWarningDays: number; defaultCommission: number; defaultAgentShare: number };
 
-export type Database = {
+export type Database = Workspace & {
   currentUserId: string;
   company: Company;
   assistant: Assistant;
@@ -225,3 +227,14 @@ export type PipelineTrigger = "NEW_LEAD" | "NO_REPLY" | "AFTER_VIEWING" | "MANUA
 export type PipelineStep = { id: string; kind: "MESSAGE" | "VOICE" | "TASK"; wait: number; unit: "MINUTES" | "HOURS" | "DAYS"; exact: boolean; text: string };
 export type Pipeline = { id: string; /** For the whole team, not one person. */ shared: boolean; name: string; trigger: PipelineTrigger; prompt: string; steps: PipelineStep[]; hoursFrom: string; hoursTo: string; active: boolean };
 export type FollowUp = { id: string; pipelineId: string; pipeline: string; steps: number; leadId: string; clientId: string; userId: string; step: number; status: "ACTIVE" | "DONE" | "REPLIED" | "STOPPED"; reason: string; nextAt: number; busy: boolean; log: { at: number; step: number; did: string }[]; createdAt: number };
+
+/** Inside the company. */
+export type Room = { id: string; name: string; kind: "EVERYONE" | "GROUP" | "DIRECT"; memberIds: string[]; unread: number; last: { body: string; userId: string; at: number } | null };
+export type CardLabel = "red" | "gold" | "green" | "blue" | "violet";
+export type BoardCard = { id: string; listId: string; title: string; details: string; assigneeId: string | null; dueOn: string | null; labels: CardLabel[]; checklist: { id: string; text: string; done: boolean }[]; comments: number };
+export type Board = { id: string; name: string; createdById: string; lists: { id: string; name: string; cards: BoardCard[] }[] };
+export type TicketKind = "IT" | "CLIENT" | "PROPERTY" | "DOCUMENTS" | "OTHER";
+export type TicketStatus = "OPEN" | "WORKING" | "WAITING" | "CLOSED";
+export type Ticket = { id: string; number: number; title: string; details: string; kind: TicketKind; priority: Priority; status: TicketStatus; createdById: string; assigneeId: string | null; comments: number; createdAt: number; updatedAt: number; closedAt: number | null };
+export type Workspace = { rooms: Room[]; boards: Board[]; tickets: Ticket[] };
+export type Comment = { id: string; userId: string; body: string; at: number };
