@@ -1,12 +1,12 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Bot, PhoneCall, PhoneOff } from "lucide-react";
+import { PhoneCall, PhoneOff } from "lucide-react";
 import { actions, refresh, useVisible } from "@/lib/store";
 import type { Call } from "@/lib/types";
 import { Alert, attempt, Badge, Button, Field, Form, Modal, Textarea, toast } from "@/components/ui";
 
-const words: Record<Call["state"], string> = { WAITING: "Starting", RINGING: "Ringing", TALKING: "Talking now", STOPPING: "Ending", DONE: "" };
+const words: Record<Call["state"], string> = { WAITING: "Starting, a few seconds", RINGING: "Ringing", TALKING: "Talking now", STOPPING: "Ending", DONE: "" };
 /** Shows a call of the AI while it runs, with a button to end it. */
 export function LiveCall({ call }: { call: Call }) {
   useEffect(() => {
@@ -15,7 +15,7 @@ export function LiveCall({ call }: { call: Call }) {
     return () => clearInterval(tick);
   }, [call.state]);
   if (call.state === "DONE") return null;
-  return <span className="inline-flex flex-wrap items-center gap-2"><Badge tone="green"><PhoneCall size={12} aria-hidden /> {words[call.state]}</Badge>{call.state !== "STOPPING" && <Button onClick={() => attempt(() => actions.endAiCall(call.id))}><PhoneOff size={15} /> End call</Button>}</span>;
+  return <span className="inline-flex flex-wrap items-center gap-2"><Badge tone="green"><PhoneCall size={12} aria-hidden /> {words[call.state]}</Badge>{call.state !== "STOPPING" && <Button variant="danger" onClick={() => attempt(() => actions.endAiCall(call.id))}><PhoneOff size={15} /> End call</Button>}</span>;
 }
 /** Lets the AI call this client on WhatsApp now. */
 export function AiCallButton({ clientId, name }: { clientId: string; name: string }) {
@@ -25,7 +25,7 @@ export function AiCallButton({ clientId, name }: { clientId: string; name: strin
   if (running) return <LiveCall call={running} />;
   return (
     <>
-      <Button onClick={() => setOpen(true)}><Bot size={16} /> AI call</Button>
+      <Button variant="gold" onClick={() => setOpen(true)}><PhoneCall size={16} /> AI call</Button>
       {open && <Modal title={`AI calls ${name}`} onClose={() => setOpen(false)}>
         {!me.whatsapp.live || !me.aiLive ? <Alert tone="gold">{me.whatsapp.live ? "Live AI calls are off." : "Your phone is not linked."} <Link href="/settings" className="font-semibold underline">Open Settings</Link></Alert> : (
           <Form submitLabel="Call now" onCancel={() => setOpen(false)} onSubmit={async (v) => { await actions.aiCall(clientId, v.goal); setOpen(false); toast("The AI is calling"); }}>

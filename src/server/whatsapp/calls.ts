@@ -3,8 +3,9 @@ import { PassThrough } from "node:stream";
 import type { Call as VoipCall, CallManager, IncomingCall } from "baileys-voip";
 import { sendsAlone } from "../answer";
 import { db } from "../db";
-import { prepareCall, talk, type Line, type Ready } from "../live-call";
+import { liveTools, prepareCall, talk, type Line, type Ready } from "../live-call";
 import { voiceReady } from "../voice";
+import { agentId, callAgent } from "../voice-agent";
 import { callChat, saveMissedCall } from "./inbox";
 
 type Voip = typeof import("baileys-voip");
@@ -98,6 +99,7 @@ export function callDesk(voip: Voip, say: Say) {
     try {
       const chat = await callChat(p.userId, order.client.phone);
       if (!chat) return void (await done(order.id, "The client is no longer in the CRM"));
+      say("AI call ordered", { user: p.userId });
       const ready = await prepareCall(chat.id, "OUT", order.goal);
       if (!(await db.call.updateMany({ where: { id: order.id, state: "WAITING" }, data: { state: "RINGING", at: new Date() } })).count) return;
       say("AI calls", { user: p.userId });
@@ -120,6 +122,8 @@ export function callDesk(voip: Voip, say: Say) {
     /** `missed` gets the message that still needs its sound. */
     attach(p: Phone, missed: (messageId: string) => void) {
       phones.set(p.userId, p);
+      // The first call must not wait for the voice.
+      if (voiceReady()) agentId(callAgent(liveTools)).then(() => say("voice ready"), (e) => say("no voice", { problem: why(e) }));
       p.manager.on("error", (e: Error) => say("call problem", { user: p.userId, problem: why(e) }));
       p.manager.on("incoming", (offer: IncomingCall) => { incoming(p, offer).then((id) => { if (id) missed(id); }).catch((e) => say("call failed", { user: p.userId, problem: why(e) })); });
     },

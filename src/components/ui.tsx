@@ -162,9 +162,12 @@ export function Segmented<T extends string>({ label, options, value, onChange, d
   );
 }
 
+const faces = ["from-sky to-sky-dark", "from-teal to-teal-dark", "from-violet to-violet-dark", "from-leaf-dark to-teal-dark", "from-brand to-brand-dark", "from-gold-dark to-brand-dark"];
+/** Everyone keeps their own colour. */
 export function Avatar({ name, size = "size-10" }: { name: string; size?: string }) {
+  const face = faces[[...name].reduce((n, c) => (n * 131 + c.charCodeAt(0)) % 9973, 1) % faces.length];
   const initials = name.split(/\s+/).map((part) => part[0]).slice(0, 2).join("").toUpperCase();
-  return <span aria-hidden className={cn("grid shrink-0 place-items-center rounded-full bg-gradient-to-br from-gold-soft to-brand-soft text-xs font-semibold text-brand-dark", size)}>{initials}</span>;
+  return <span aria-hidden className={cn("grid shrink-0 place-items-center rounded-full bg-gradient-to-br text-xs font-semibold text-silk shadow-sm", face, size)}>{initials}</span>;
 }
 
 type Toast = { id: number; text: string; error: boolean };

@@ -47,6 +47,13 @@
   background: linear-gradient(160deg, #262d3a, #10141b);
   color: var(--color-silk);
 }
+/* The chat: a fresh green-blue wall with a quiet dot pattern. */
+@utility chat-wall {
+  background-color: #e4f3ee;
+  background-image: radial-gradient(rgb(28 105 99 / 0.13) 1.2px, transparent 1.3px), linear-gradient(160deg, #dff3ec 0%, #e6f0fa 55%, #f3ebfb 100%);
+  background-size: 22px 22px, 100% 100%;
+}
+@utility chat-bar { background: linear-gradient(100deg, #1c6963, #24547d); color: var(--color-silk); }
 @utility skeleton {
   background: linear-gradient(90deg, rgb(26 31 41 / 0.05) 0%, rgb(26 31 41 / 0.12) 50%, rgb(26 31 41 / 0.05) 100%);
   background-size: 200% 100%;
