@@ -72,11 +72,11 @@ export function InboxView() {
                 </li>
               );
             })}
-            {!shown.length && <li><Empty>{chats.length ? "No chats here." : loading ? "Your old chats are being loaded. This can take a few minutes, please stay linked." : "No chats yet. Link your WhatsApp, add a client, then start a chat."}</Empty></li>}
+            {!shown.length && <li><Empty>{chats.length ? "No chats here." : loading ? "Your old chats are being loaded. This can take a few minutes, please stay linked." : connected ? "No chats yet. Add a client, then start a chat." : "Your WhatsApp is not linked, so there are no chats here. Your clients, leads and calls are still in the CRM."}</Empty></li>}
           </ul>
         </aside>
         {chat ? <Thread key={chat.id} chat={chat} /> : (
-          <div className="chat-wall grid place-items-center p-6 text-center text-sm text-teal-dark max-md:hidden"><span><span className="chat-bar mx-auto mb-3 grid size-16 place-items-center rounded-full"><MessageCircle size={30} aria-hidden /></span>{chatId ? "This chat was not found." : "Choose a chat to read it."}</span></div>
+          <div className="chat-wall grid place-items-center p-6 text-center text-sm text-teal-dark max-md:hidden xl:col-span-2"><span><span className="chat-bar mx-auto mb-3 grid size-16 place-items-center rounded-full"><MessageCircle size={30} aria-hidden /></span>{!connected && !shown.length ? "Link your WhatsApp to see your chats here." : chatId ? "This chat was not found." : "Choose a chat to read it."}</span></div>
         )}
       </div>
       {adding && (

@@ -56,7 +56,7 @@ export function PhoneLinkCard() {
           <Field label="Your WhatsApp number" hint="Only a label. Your phone is not linked and nothing is sent."><Input name="number" type="tel" required placeholder="+971 50 123 4567" defaultValue={me.phone} /></Field>
         </Form>
       </Modal>}
-      {open === "off" && <Modal title={live ? "Unlink your phone" : "Turn off WhatsApp"} onClose={() => setOpen(null)}><Form submitLabel={live ? "Unlink" : "Turn off"} onCancel={() => setOpen(null)} onSubmit={async () => { await actions.disconnectWhatsApp(); toast("Turned off"); setOpen(null); }}><p className="text-sm">New messages stop arriving here and the AI stops replying. {live && "The saved login is deleted. "}Old chats stay in the CRM, where only you can read them.</p></Form></Modal>}
+      {open === "off" && <Modal title={live ? "Unlink your phone" : "Turn off WhatsApp"} onClose={() => setOpen(null)}><Form submitLabel={live ? "Unlink" : "Turn off"} onCancel={() => setOpen(null)} onSubmit={async () => { await actions.disconnectWhatsApp(); toast("Turned off"); setOpen(null); }}><p className="text-sm">New messages stop arriving here and the AI stops replying. {live && "The saved login is deleted. "}Your inbox becomes empty; the chats come back when you link again. Clients, leads and calls stay in the CRM.</p></Form></Modal>}
     </Card>
   );
 }

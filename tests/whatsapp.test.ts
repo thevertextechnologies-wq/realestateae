@@ -128,6 +128,20 @@ test("sending: once, in order, only for the own phone, and nothing after unlinki
   assert.equal((await db.message.findUniqueOrThrow({ where: { id: two.id } })).delivery, "FAILED");
   assert.equal(await arrive("agent"), null);
 });
+test("unlinking empties the inbox but keeps the data, and linking again brings the chats back", async () => {
+  await addClient("agent"); await goLive("agent", "971500000001");
+  const { chatId } = (await arrive("agent"))!; await arrive("agent", { phone: "+971501119999" });
+  const before = await see("agent");
+  assert.deepEqual([before.chats.length, before.senders.length], [1, 1]);
+  await run("agent", "disconnectWhatsApp", {}); await link.unlinked(u.agent.id);
+  const off = await see("agent");
+  assert.deepEqual([off.chats.length, off.senders.length, off.clients.length], [0, 0, 1]);
+  await assert.rejects(state.loadMessages(await db.user.findUniqueOrThrow({ where: { id: u.agent.id } }), chatId), /not found/);
+  await assert.rejects(run("agent", "openChat", { clientId: off.clients[0].id }), /Link your WhatsApp/);
+  assert.equal(await db.message.count(), 1);
+  await goLive("agent", "971500000001");
+  assert.equal((await see("agent")).chats[0].id, chatId);
+});
 test("missed calls, and a link that ends when someone leaves", async () => {
   await addClient("agent"); await goLive("agent", "971500000001"); await run("agent", "setMyAi", { aiCalls: true });
   assert.ok(await inbox.saveMissedCall(u.agent.id, "+971501112233", true));

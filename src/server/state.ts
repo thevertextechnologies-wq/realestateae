@@ -23,6 +23,11 @@ const toMessage = (m: MessageRow & { voice: object | null }): Message => ({ voic
  * not even the owner or a manager. Only when someone has left does the owner see theirs.
  */
 export const ownTalks = (me: User) => (me.role === "OWNER" ? { companyId: me.companyId, OR: [{ userId: me.id }, { user: { active: false } }] } : { companyId: me.companyId, userId: me.id });
+/** The inbox shows the linked WhatsApp. After unlinking, the chats are kept but hidden until the phone is linked again. */
+const openChats = (me: User) => {
+  const mine = { companyId: me.companyId, userId: me.id, user: { whatsappNumber: { not: null } } };
+  return me.role === "OWNER" ? { OR: [mine, { companyId: me.companyId, user: { active: false } }] } : mine;
+};
 
 export async function loadState(me: User): Promise<Database> {
   const { companyId } = me;
@@ -34,7 +39,7 @@ export async function loadState(me: User): Promise<Database> {
   const [link, online, senders, company, users, clients, leads, listings, viewings, deals, tasks, chats, calls, activity, sent, missed, pipelines, followUps, workspace] = await Promise.all([
     db.whatsAppLink.findUnique({ where: { userId: me.id } }),
     serverOnline(),
-    db.unknownSender.findMany({ where: { userId: me.id, hidden: false }, orderBy: { at: "desc" }, take: 50 }),
+    db.unknownSender.findMany({ where: { userId: me.id, hidden: false, user: { whatsappNumber: { not: null } } }, orderBy: { at: "desc" }, take: 50 }),
     db.company.findUniqueOrThrow({ where: { id: companyId } }),
     db.user.findMany({ where: { companyId }, orderBy: { createdAt: "asc" } }),
     db.client.findMany({ where: mine, orderBy: newest }),
@@ -43,7 +48,7 @@ export async function loadState(me: User): Promise<Database> {
     may("/viewings") ? db.viewing.findMany({ where: mine, orderBy: { startsAt: "asc" } }) : [],
     may("/deals") ? db.deal.findMany({ where: mine, orderBy: newest, include: { instalments: { orderBy: { dueOn: "asc" } } } }) : [],
     db.task.findMany({ where: { companyId }, orderBy: newest }),
-    db.chat.findMany({ where: own, orderBy: { lastMessageAt: "desc" }, include: { messages: { orderBy: { at: "desc" }, take: 1, include: sound }, client: true } }),
+    db.chat.findMany({ where: openChats(me), orderBy: { lastMessageAt: "desc" }, include: { messages: { orderBy: { at: "desc" }, take: 1, include: sound }, client: true } }),
     db.call.findMany({ where: own, orderBy: { at: "desc" }, take: 500, include: { client: true } }),
     isManager(me) ? db.activity.findMany({ where: { companyId }, orderBy: { at: "desc" }, take: 30 }) : [],
     reports ? db.message.groupBy({ by: ["author"], where: { chat: { companyId } }, _count: true }) : [],
@@ -88,12 +93,12 @@ export async function loadState(me: User): Promise<Database> {
 }
 
 export async function loadMessages(me: User, chatId: string): Promise<{ chat: Chat; messages: Message[] }> {
-  const chat = await db.chat.findFirst({ where: { id: chatId, ...ownTalks(me) } });
+  const chat = await db.chat.findFirst({ where: { id: chatId, ...openChats(me) } });
   if (!chat) return refuse("This chat was not found", 404);
   const rows = await db.message.findMany({ where: { chatId }, orderBy: { at: "desc" }, take: 200, include: sound });
   return { chat: toChat(chat, rows[0]), messages: rows.reverse().map(toMessage) };
 }
 export async function loadVoice(me: User, messageId: string) {
-  const note = await db.voiceNote.findFirst({ where: { messageId, message: { chat: ownTalks(me) } } });
+  const note = await db.voiceNote.findFirst({ where: { messageId, message: { chat: openChats(me) } } });
   return note ?? refuse("This voice message was not found", 404);
 }

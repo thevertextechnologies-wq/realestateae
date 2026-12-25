@@ -364,8 +364,9 @@ export const actions = {
     const client = await one.client(ctx, v.clientId);
     const key = { userId: ctx.me.id, clientId: client.id };
     const old = await ctx.tx.chat.findUnique({ where: { userId_clientId: key } });
-    if (old) return old.id;
-    allowRecord(ctx.me, "/clients", client.agentId);
+    if (old && ctx.me.whatsappNumber) return old.id;
+    if (!old) allowRecord(ctx.me, "/clients", client.agentId);
+    if (!ctx.me.whatsappNumber) refuse("Link your WhatsApp in Settings first");
     return (await ctx.tx.chat.create({ data: { ...key, companyId: ctx.me.companyId } })).id;
   }),
   readChat: action(chatId, async (v, ctx) => { await ctx.tx.chat.updateMany({ where: { id: v.chatId, userId: ctx.me.id }, data: { unread: 0 } }); }),
