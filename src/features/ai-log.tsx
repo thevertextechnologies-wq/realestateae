@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Bot, Check, Ear, Mic, ShieldAlert, Volume2, Wrench, X } from "lucide-react";
+import { Bot, Check, Ear, Mic, PhoneCall, ShieldAlert, Volume2, Wrench, X } from "lucide-react";
 import { cn, dateTime } from "@/lib/format";
 import { request } from "@/lib/store";
 import type { AiLog, AiRun, AiRunDetails, AiRunStatus, AiStep } from "@/lib/types";
@@ -50,7 +50,7 @@ export function AiLogView() {
           <ul className="divide-y divide-line">{runs.map((r) => (
             <li key={r.id}>
               <button type="button" onClick={() => setOpen(r.id)} className="flex w-full flex-wrap items-start gap-x-3 gap-y-1 rounded-2xl px-2 py-3 text-start text-sm hover:bg-navy/5">
-                <span className="min-w-0 flex-1 basis-60"><span className="flex items-center gap-1.5 font-semibold">{r.kind === "VOICE" && <Mic size={14} aria-label="Voice" />}{r.client}</span><span className="block truncate">{r.question}</span>{(r.reason || r.reply) && <span className="block truncate text-muted">{r.reason || r.reply}</span>}</span>
+                <span className="min-w-0 flex-1 basis-60"><span className="flex items-center gap-1.5 font-semibold">{r.kind === "VOICE" && <Mic size={14} aria-label="Voice" />}{r.kind === "CALL" && <PhoneCall size={14} aria-label="Call" />}{r.client}</span><span className="block truncate">{r.question}</span>{(r.reason || r.reply) && <span className="block truncate text-muted">{r.reason || r.reply}</span>}</span>
                 <span className="flex flex-col items-end gap-1"><Badge tone={statuses[r.status][1]}>{statuses[r.status][0]}</Badge><span className="text-xs text-muted">{dateTime(r.at)}, {r.person}</span><span className="text-xs text-muted">{r.toolCalls} {r.toolCalls === 1 ? "tool" : "tools"}{r.status !== "RUNNING" && `, ${seconds(r.ms)}`}</span></span>
               </button>
             </li>

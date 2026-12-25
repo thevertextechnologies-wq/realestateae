@@ -78,4 +78,6 @@ export const propertyTypes = ["Apartment", "Villa", "Townhouse", "Penthouse", "O
 /** What people in Dubai speak, with the code the voice service uses. */
 export const languageCodes: Record<string, string> = { Arabic: "ara", English: "eng", Urdu: "urd", Hindi: "hin", Russian: "rus", Chinese: "zho", French: "fra", Filipino: "fil", Persian: "fas", Malayalam: "mal", Tamil: "tam", Bengali: "ben", Punjabi: "pan", Pashto: "pus" };
 export const languages = Object.keys(languageCodes);
+/** After a person wrote, the AI stays quiet for a while. Then it goes on by itself. */
+export const REPLIED = "you replied yourself", QUIET_MINUTES = 10;
 export const channelLabels: Record<CallChannel, string> = { PHONE: "Phone", WHATSAPP: "WhatsApp", WEB: "Browser" };

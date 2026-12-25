@@ -30,7 +30,8 @@ export const callAgent = (tools: LiveTool[]) => ({
   name: NAME,
   conversation_config: {
     agent: {
-      first_message: "Hello, how can I help you?", language: "en",
+      // Filled in for each call. Overriding the first message itself is refused there, even when it is allowed.
+      first_message: "{{greeting}}", language: "en", dynamic_variables: { dynamic_variable_placeholders: { greeting: "Hello, how can I help you?" } },
       prompt: {
         prompt: "You are a property assistant in Dubai.", llm: "gemini-3.5-flash", temperature: 0.3,
         tools: tools.map((t) => ({ type: "client", name: t.name, description: t.description, parameters: plain(t.parameters as Schema, t.name), expects_response: true, response_timeout_secs: 15 }) as object).concat({ type: "system", name: "end_call", description: "Hang up. Use it after you both said goodbye, or when nobody is there.", params: { system_tool_type: "end_call" } }),
@@ -45,7 +46,7 @@ export const callAgent = (tools: LiveTool[]) => ({
     auth: { enable_auth: true },
     // The CRM keeps the conversation, so the service should not.
     privacy: { record_voice: false, retention_days: 1 },
-    overrides: { conversation_config_override: { agent: { first_message: true, language: true, prompt: { prompt: true } }, tts: { voice_id: true } } },
+    overrides: { conversation_config_override: { agent: { prompt: { prompt: true } }, tts: { voice_id: true } } },
     data_collection: { facts: { type: "string", description: "Lasting facts about the client that matter for finding a property (such as family size, budget, move-in date, cash or mortgage, what they decided), in English, separated by semicolons. Nothing about health, religion or documents. Empty when there are none." } },
   },
 });
@@ -61,7 +62,7 @@ export function agentId(wanted: { name: string }) {
     if (old) await api(`/agents/${old.agent_id}`, "PATCH", { ...wanted, tags: [tag] });
     const id = old?.agent_id ?? (await api<{ agent_id: string }>("/agents/create", "POST", { ...wanted, tags: [tag] })).agent_id;
     // New settings are not known everywhere at once.
-    await new Promise((done) => setTimeout(done, 3000));
+    await new Promise((done) => setTimeout(done, 9000));
     return id;
   })().catch((e) => { ready.delete(tag); throw e; });
   ready.set(tag, now);

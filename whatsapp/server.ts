@@ -33,6 +33,8 @@ async function main() {
   const { dropLease, holdLease, linked, setLink, unlinked } = await import("../src/server/whatsapp/link");
   const { dueFollowUp, enrol, runFollowUp } = await import("../src/server/follow-up");
   const { contentOf, opusSeconds } = await import("../src/server/whatsapp/content");
+  const { callDesk } = await import("../src/server/whatsapp/calls");
+  const voip = await import("baileys-voip"), desk = callDesk(voip, say);
   /** The library's own warnings, without the details, which hold numbers. */
   const logger = pino({ level: "warn" }, { write: (line: string) => { const { level, msg = "", err } = JSON.parse(line) as { level: number; msg?: string; err?: { type?: string; message?: string } }; say("library", { level, msg: noNumbers(msg), ...(err ? { problem: noNumbers(`${err.type}: ${err.message}`) } : {}) }); } });
 
@@ -145,6 +147,12 @@ async function main() {
     if (said) await speakMessage(said);
   }
 
+  /** Live calls of the AI. Without them, a missed call still gets a voice message. */
+  function setUpCalls(s: Session) {
+    try { desk.attach({ userId: s.userId, manager: voip.createCallManager(s.sock!), phoneOf: (...jids) => phoneOf(s, ...jids), taken: (id) => { s.calls.delete(id); } }, (id) => { speakMessage(id).catch((e) => say("voice failed", { problem: reason(e) })); }); }
+    catch (e) { say("no live calls", { user: s.userId, problem: reason(e) }); }
+  }
+
   // ---------- To the phone ----------
   async function send(s: Session, m: Awaited<ReturnType<typeof nextMessages>>[number]) {
     const { sock } = s, phone = m.chat.client.phone.slice(1), jid = `${phone}@s.whatsapp.net`;
@@ -189,6 +197,8 @@ async function main() {
     if (looking) lastEnrol = Date.now();
     for (const { id } of people) {
       if (closing) return;
+      const s = sessions.get(id);
+      if (looking && s?.open) for (const m of await unanswered(id, new Date(s.since), false)) if (!answers.has(m.chatId)) { say("going on", { user: id }); answerSoon(m.chatId, m.messageId); }
       if (looking) { const started = await enrol(id); if (started) say("follow-ups started", { user: id, started }); }
       const due = await dueFollowUp(id);
       if (due) { await runFollowUp(due.id); say("follow-up", { user: id, id: due.id }); }
@@ -250,6 +260,7 @@ async function main() {
           await releaseStuck(userId);
           s.open = true; s.tries = 0;
           say("linked", { user: userId });
+          setUpCalls(s);
           // Once: what was left without an answer when the server stopped.
           if (!caughtUp.has(userId)) {
             caughtUp.add(userId);
@@ -264,6 +275,7 @@ async function main() {
         if (connection === "close") {
           s.open = false; s.ended = true;
           sessions.delete(userId);
+          await desk.detach(userId);
           await saving;
           const code = (lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode;
           say("closed", { user: userId, code, why: lastDisconnect?.error?.message?.slice(0, 120) });
@@ -283,6 +295,7 @@ async function main() {
   async function stop(s: Session, forget: boolean, problem = "") {
     s.ended = true; s.open = false;
     sessions.delete(s.userId);
+    await desk.detach(s.userId);
     if (forget) { await Promise.race([s.sock?.logout().catch(() => {}), pause(8000)]); await unlinked(s.userId, problem); }
     else await s.sock?.end(undefined);
   }
@@ -306,6 +319,7 @@ async function main() {
     await pause(5000);
   }
   say("ready");
+  await desk.clean();
   const wantedAtStart = await db.whatsAppLink.findMany({ where: { status: { in: ["CONNECTED", "RECONNECTING", "SCAN"] } } });
   for (const l of wantedAtStart) startSafely(l.userId);
   let lease = Date.now();
@@ -326,6 +340,7 @@ async function main() {
         } else if (!s) { await setLink(l.userId, "SCAN"); startSafely(l.userId); }
       }
       await sendWaiting();
+      await desk.work();
       followInBackground();
     } catch (e) { say("loop", { problem: reason(e) }); await pause(5000); }
     await pause(2000);

@@ -8,6 +8,7 @@ import { ago, bedsLabel, cn, dateTime, day, isoDay, money, shortMoney } from "@/
 import { actions, useNow, useVisible } from "@/lib/store";
 import type { Lead, LeadStage } from "@/lib/types";
 import { attempt, Avatar, Badge, Button, Card, Empty, Fact, Options, PageHeader, SearchBox, Segmented, Select, TextButton, type Tone } from "@/components/ui";
+import { AiCallButton } from "./ai-call";
 import { FollowUpCard } from "./pipelines";
 import { DealModal, LeadModal, ViewingModal } from "./forms";
 
@@ -108,6 +109,7 @@ export function LeadView() {
     <>
       <PageHeader title={client.name} subtitle={wish(lead)} action={<>
         <Button onClick={() => attempt(async () => router.push(`/inbox/${await actions.openChat(client.id)}`))}><MessageCircle size={16} /> WhatsApp</Button>
+        <AiCallButton clientId={client.id} name={client.name} />
         <Button onClick={() => setOpen("viewing")}><CalendarDays size={16} /> Book viewing</Button>
         {deal ? <Button variant="primary" onClick={() => router.push(`/deals/${deal.id}`)}><Handshake size={16} /> {deal.ref}</Button> : <Button variant="primary" onClick={() => setOpen("deal")}><Handshake size={16} /> Open deal</Button>}
       </>} />

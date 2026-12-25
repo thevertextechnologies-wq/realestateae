@@ -6,7 +6,8 @@ import { fromDubai, time } from "@/lib/format";
 import { permitState } from "@/lib/permit";
 import type { Assistant, Chat, DealDocument } from "@/lib/types";
 import { remember } from "./agent";
-import { answerClient, missedCall, personReplied, receive, speakMessage } from "./answer";
+import { orderCall, stopCall, whyNoCall } from "./ai-calls";
+import { answerClient, everything, missedCall, personReplied, receive, speakMessage } from "./answer";
 import { runFollowUp, startFollowUp } from "./follow-up";
 import { hashPassword, notPersonal, passwordSchema } from "./auth";
 import { db } from "./db";
@@ -14,7 +15,7 @@ import { refuse } from "./errors";
 import { dateOnly, isManager, toDate } from "./people";
 import { action, activeColleague, aiMode, allow, allowRecord, clock, colleague, day, email, found, id, manager, minutesSince, optionalDay, optionalEmail, owner, phone, purpose, required, role, share, source, stage, testOnly, text, today, whole, type Context } from "./action-kit";
 import { handOverWork, workspaceActions } from "./workspace";
-import { turnOff } from "./whatsapp/link";
+import { serverOnline, turnOff } from "./whatsapp/link";
 
 const one = {
   client: async ({ tx, me }: Context, x: string) => found(await tx.client.findFirst({ where: { id: x, companyId: me.companyId } })),
@@ -50,7 +51,7 @@ const assistantInput = z.object({
 
 const pipelineInput = z.object({
   id: id.optional(), shared: z.boolean(), name: required("a name", 60), trigger: z.enum(["NEW_LEAD", "NO_REPLY", "AFTER_VIEWING", "MANUAL"]), prompt: text(4000), hoursFrom: clock, hoursTo: clock,
-  steps: z.array(z.object({ id: z.string().max(40), kind: z.enum(["MESSAGE", "VOICE", "TASK"]), wait: whole("the waiting time", 0, 365), unit: z.enum(["MINUTES", "HOURS", "DAYS"]), exact: z.boolean(), text: required("what the step should do", 1000, 3) })).min(1, "Add at least one step").max(10, "Use at most 10 steps"),
+  steps: z.array(z.object({ id: z.string().max(40), kind: z.enum(["MESSAGE", "VOICE", "CALL", "TASK"]), wait: whole("the waiting time", 0, 365), unit: z.enum(["MINUTES", "HOURS", "DAYS"]), exact: z.boolean(), text: required("what the step should do", 1000, 3) })).min(1, "Add at least one step").max(10, "Use at most 10 steps"),
 }).refine((v) => v.hoursFrom < v.hoursTo, "The sending hours must end after they start");
 /** Team pipelines belong to the managers, the others to the person who made them. */
 async function myPipeline({ tx, me }: Context, x: string) {
@@ -311,7 +312,7 @@ export const actions = {
     await tx.deal.updateMany({ where: { ...mine, stage: { not: "COMPLETED" } }, data: move });
     await tx.viewing.updateMany({ where: { ...mine, status: "PLANNED" }, data: move });
     await tx.task.updateMany({ where: { assigneeId: user.id, status: { not: "DONE" } }, data: { assigneeId: heir.id } });
-    await tx.user.update({ where: { id: user.id }, data: { active: false, aiMode: "OFF", aiCalls: false } });
+    await tx.user.update({ where: { id: user.id }, data: { active: false, aiMode: "OFF", aiCalls: false, aiLive: false } });
     await tx.followUp.updateMany({ where: { userId: user.id, status: "ACTIVE" }, data: { status: "STOPPED", reason: "The agent left" } });
     await handOverWork(tx, user.id, heir.id);
     await turnOff(tx, user.id);
@@ -356,7 +357,7 @@ export const actions = {
     return (await tx.chat.create({ data: { companyId: me.companyId, userId: me.id, clientId: client.id, clientWrote: true } })).id;
   }),
   hideSender: action(z.object({ id }), async (v, ctx) => { await ctx.tx.unknownSender.updateMany({ where: { id: v.id, userId: ctx.me.id }, data: { hidden: true, name: "" } }); }),
-  setMyAi: action(z.object({ aiMode: aiMode.optional(), aiCalls: z.boolean().optional(), aiInstructions: z.string().trim().max(2000).optional() }), async (v, ctx) => { await ctx.tx.user.update({ where: { id: ctx.me.id }, data: v }); }),
+  setMyAi: action(z.object({ aiMode: aiMode.optional(), aiCalls: z.boolean().optional(), aiLive: z.boolean().optional(), aiRingSeconds: z.number().int().min(5).max(30).optional(), aiInstructions: z.string().trim().max(2000).optional() }), async (v, ctx) => { await ctx.tx.user.update({ where: { id: ctx.me.id }, data: v }); }),
 
   // ---------- Chats ----------
   openChat: action(z.object({ clientId: id }), async (v, ctx) => {
@@ -377,7 +378,6 @@ export const actions = {
     await personReplied(tx, { ...chat, user: me, company: ctx.company }, v.body);
   }),
   setChatAi: action(chatId.extend({ aiMode: aiMode.nullable() }), async (v, ctx) => { const chat = await one.ownChat(ctx, v.chatId); await ctx.tx.chat.update({ where: { id: chat.id }, data: { aiMode: v.aiMode, handover: null, ...(v.aiMode === "OFF" ? { draft: null } : {}) } }); }),
-  giveBackToAi: action(chatId, async (v, ctx) => { const chat = await one.ownChat(ctx, v.chatId); await ctx.tx.chat.update({ where: { id: chat.id }, data: { handover: null } }); }),
   dropDraft: action(chatId, async (v, ctx) => { const chat = await one.ownChat(ctx, v.chatId); await ctx.tx.chat.update({ where: { id: chat.id }, data: { draft: null } }); }),
   /** Test mode: plays the client. */
   testClientMessage: action(chatId.extend({ body: required("a message", 1000) }), async (v, ctx) => {
@@ -401,6 +401,18 @@ export const actions = {
   }),
 
   // ---------- Calls ----------
+  /** The AI calls a client now, from this person's own number. */
+  aiCall: action(z.object({ clientId: id, goal: text(500) }), async (v, ctx) => {
+    const client = await one.client(ctx, v.clientId);
+    // Like a chat: only clients this person works with, or already talks to.
+    if (!(await ctx.tx.chat.findUnique({ where: { userId_clientId: { userId: ctx.me.id, clientId: client.id } } }))) allowRecord(ctx.me, "/clients", client.agentId);
+    const chat = await ctx.tx.chat.upsert({ where: { userId_clientId: { userId: ctx.me.id, clientId: client.id } }, create: { companyId: ctx.me.companyId, userId: ctx.me.id, clientId: client.id }, update: {}, include: everything });
+    const no = await whyNoCall(ctx.tx, chat);
+    if (no) refuse(no);
+    if (!(await serverOnline())) refuse("The WhatsApp server is not running, so the AI cannot call");
+    return (await orderCall(ctx.tx, chat, v.goal)).id;
+  }),
+  endAiCall: action(z.object({ id }), async (v, ctx) => { found(await ctx.tx.call.findFirst({ where: { id: v.id, userId: ctx.me.id } })); await stopCall(ctx.tx, { id: v.id, userId: ctx.me.id }); }),
   logCall: action(z.object({ clientId: id, direction: z.enum(["IN", "OUT"]), channel: z.enum(["PHONE", "WHATSAPP"]), outcome: z.enum(["ANSWERED", "MISSED"]), minutes: z.number().min(0).max(600), summary: text(2000) }), async ({ minutes, clientId, ...v }, ctx) => {
     const client = await one.client(ctx, clientId);
     allowRecord(ctx.me, "/clients", client.agentId);

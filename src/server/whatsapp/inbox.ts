@@ -106,6 +106,15 @@ export async function saveNames(userId: string, contacts: { phone: string; name:
   return rows.length;
 }
 
+/** The chat with a caller, or null for a stranger. */
+export async function callChat(userId: string, number: string) {
+  const phone = cleanPhone(number);
+  if (!phone) return null;
+  return inCompany(userId, async (tx) => {
+    const { me, client } = await clientOf(tx, userId, phone, "", false);
+    return client && me.whatsappLive ? chatOf(tx, me, client.id) : null;
+  });
+}
 /** Returns the message that still needs its sound. */
 export async function saveMissedCall(userId: string, number: string, fresh: boolean): Promise<string | null> {
   const phone = cleanPhone(number);

@@ -212,4 +212,8 @@ test("after a restart the AI finds only what is still waiting for its answer", a
   await db.chat.update({ where: { id: chatId }, data: { handover: null } });
   await run("agent", "sendMessage", { chatId, body: "I am here" });
   assert.deepEqual(await find(), []);
+  const next = (await arrive("agent"))!, later = async () => (await unanswered(u.agent.id, hourAgo, false)).map((m) => m.messageId);
+  assert.deepEqual([await find(), await later()], [[], []], "a person is writing here");
+  await db.message.updateMany({ where: { author: "PERSON" }, data: { at: new Date(Date.now() - 11 * 60_000) } });
+  assert.deepEqual(await later(), [next.messageId], "left alone, so the AI goes on");
 });

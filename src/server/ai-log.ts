@@ -7,7 +7,7 @@ import { ownTalks } from "./state";
 
 const KEEP_DAYS = 90;
 /** A run that never ended (the server stopped) is shown as failed after this time. */
-const STUCK_MS = 5 * 60_000;
+const STUCK_MS = 5 * 60_000, STUCK_CALL_MS = 15 * 60_000;
 type Step = { type: AiStepType; name: string; input?: unknown; output?: unknown; ok?: boolean; ms?: number; tokensIn?: number; tokensOut?: number };
 const json = (v: unknown) => (v === undefined || v === null ? undefined : (JSON.parse(JSON.stringify(v)) as Prisma.InputJsonValue));
 /** Server console: one JSON line per event, without anything a client wrote. */
@@ -45,7 +45,7 @@ export async function startRun(chat: { id: string; companyId: string; userId: st
 }
 
 const shape = (r: Prisma.AiRunGetPayload<{ include: { client: true; user: true } }>) => {
-  const stuck = r.status === "RUNNING" && Date.now() - r.at.getTime() > STUCK_MS;
+  const stuck = r.status === "RUNNING" && Date.now() - r.at.getTime() > (r.kind === "CALL" ? STUCK_CALL_MS : STUCK_MS);
   return { id: r.id, kind: r.kind, status: stuck ? ("FAILED" as const) : r.status, client: r.client.name, person: r.user.name, chatId: r.chatId, question: r.question, reply: r.reply, reason: stuck ? "The server stopped before the AI was done" : r.reason, model: r.model, modelCalls: r.modelCalls, toolCalls: r.toolCalls, tokensIn: r.tokensIn, tokensOut: r.tokensOut, ms: r.ms, at: r.at.getTime() };
 };
 const PAGE = 50;

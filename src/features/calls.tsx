@@ -6,13 +6,14 @@ import { callLength, cn, dateTime } from "@/lib/format";
 import { actions, useVisible } from "@/lib/store";
 import type { CallChannel, CallOutcome } from "@/lib/types";
 import { Badge, Button, Card, Empty, Field, Form, Input, Modal, PageHeader, Segmented, Select, Textarea, toast } from "@/components/ui";
+import { LiveCall } from "./ai-call";
 import { WhatsAppTabs } from "@/components/whatsapp-tabs";
 
 export function CallsView() {
   const { calls, clients, everyone, users } = useVisible();
   const [filter, setFilter] = useState<"all" | "ai" | "missed">("all");
   const [logging, setLogging] = useState(false);
-  const shown = calls.filter((c) => filter === "all" || (filter === "ai" ? c.handledBy === "AI" : c.outcome === "MISSED")).sort((a, b) => b.at - a.at);
+  const shown = calls.filter((c) => filter === "all" || (filter === "ai" ? c.handledBy === "AI" : c.outcome === "MISSED" && c.state === "DONE")).sort((a, b) => b.at - a.at);
   const aiSeconds = calls.filter((c) => c.handledBy === "AI").reduce((n, c) => n + c.seconds, 0);
   const nameOf = (id: string) => everyone.find((c) => c.id === id)?.name ?? "Client of a colleague";
   return (
@@ -22,14 +23,14 @@ export function CallsView() {
       <div className="mb-4"><Segmented label="Show" options={[["all", "All"], ["ai", "Handled by AI"], ["missed", "Missed"]]} value={filter} onChange={setFilter} /></div>
       <Card tour="calls">
         {!shown.length ? <Empty>No calls here.</Empty> : <ul className="divide-y divide-line">{shown.map((c) => {
-          const Icon = c.outcome === "MISSED" ? PhoneMissed : c.direction === "IN" ? PhoneIncoming : PhoneOutgoing;
+          const missed = c.outcome === "MISSED" && c.state === "DONE", Icon = missed ? PhoneMissed : c.direction === "IN" ? PhoneIncoming : PhoneOutgoing;
           return (
             <li key={c.id} className="flex gap-3 py-4 text-sm">
-              <span className={cn("grid size-9 shrink-0 place-items-center rounded-full", c.outcome === "MISSED" ? "bg-brand-soft text-brand-dark" : c.handledBy === "AI" ? "bg-sky-soft text-sky-dark" : "bg-leaf-soft text-leaf-dark")}><Icon size={16} aria-hidden /></span>
+              <span className={cn("grid size-9 shrink-0 place-items-center rounded-full", missed ? "bg-brand-soft text-brand-dark" : c.handledBy === "AI" ? "bg-sky-soft text-sky-dark" : "bg-leaf-soft text-leaf-dark")}><Icon size={16} aria-hidden /></span>
               <div className="min-w-0 flex-1">
-                <p className="flex flex-wrap items-center gap-2"><span className="font-semibold">{nameOf(c.clientId)}</span>{c.handledBy === "AI" && <Badge tone="blue"><Bot size={12} aria-hidden /> AI</Badge>}{c.outcome === "MISSED" && <Badge tone="red">Missed</Badge>}</p>
+                <p className="flex flex-wrap items-center gap-2"><span className="font-semibold">{nameOf(c.clientId)}</span>{c.handledBy === "AI" && <Badge tone="blue"><Bot size={12} aria-hidden /> AI</Badge>}{missed && <Badge tone="red">{c.direction === "IN" ? "Missed" : "No answer"}</Badge>}<LiveCall call={c} /></p>
                 <p className="text-muted">{dateTime(c.at)}, {channelLabels[c.channel]}, {users.find((u) => u.id === c.userId)?.name}{c.outcome === "ANSWERED" && `, ${callLength(c.seconds)}`}</p>
-                {c.summary && <p className="mt-1">{c.summary}</p>}
+                {c.summary && <p className="mt-1 whitespace-pre-wrap">{c.summary}</p>}
                 {c.transcript.length > 0 && <details className="mt-1"><summary className="font-semibold text-brand">Read the conversation</summary><ul className="mt-2 space-y-1.5 border-s-2 border-line ps-3">{c.transcript.map((t, i) => <li key={i}><b className="font-semibold">{t.who === "AI" ? "AI" : t.who === "CLIENT" ? "Client" : "Agent"}:</b> {t.text}</li>)}</ul></details>}
               </div>
             </li>

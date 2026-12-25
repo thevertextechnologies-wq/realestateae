@@ -108,6 +108,17 @@ enum CallOutcome {
   MISSED
 }
 
+/// Where a call of the AI stands. Calls that people made are always DONE.
+enum CallState {
+  /// The WhatsApp server places it as soon as it can.
+  WAITING
+  RINGING
+  TALKING
+  /// The user wants it to end.
+  STOPPING
+  DONE
+}
+
 enum Direction {
   IN
   OUT
@@ -116,6 +127,7 @@ enum Direction {
 enum AiKind {
   TEXT
   VOICE
+  CALL
 }
 
 enum AiStatus {
@@ -194,6 +206,10 @@ model User {
   whatsappAutoAdd     Boolean   @default(false)
   aiMode              AiMode    @default(SUGGEST)
   aiCalls             Boolean   @default(false)
+  /// The AI talks in live WhatsApp calls on this number.
+  aiLive              Boolean   @default(false)
+  /// How long the phone rings before the AI picks up.
+  aiRingSeconds       Int       @default(15)
   /// What this person tells the AI about how to write for them.
   aiInstructions      String    @default("")
   createdAt           DateTime  @default(now())
@@ -489,6 +505,9 @@ model Call {
   channel    CallChannel
   byAi       Boolean     @default(false)
   outcome    CallOutcome
+  state      CallState   @default(DONE)
+  /// What the AI should reach in this call.
+  goal       String      @default("")
   seconds    Int         @default(0)
   summary    String      @default("")
   /// [{ who, text }]
@@ -496,6 +515,7 @@ model Call {
   at         DateTime    @default(now())
 
   @@index([companyId, at])
+  @@index([state])
 }
 
 model Activity {

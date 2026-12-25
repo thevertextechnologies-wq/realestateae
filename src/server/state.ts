@@ -12,7 +12,7 @@ import { serverOnline } from "./whatsapp/link";
 
 const publicUser = (u: User): PublicUser => ({
   id: u.id, name: u.name, email: u.email, phone: u.phone, role: u.role, jobTitle: u.jobTitle, brn: u.brn, brnExpiry: dateOnly(u.brnExpiry) ?? "", active: u.active,
-  whatsapp: { status: u.whatsappNumber ? "CONNECTED" : "DISCONNECTED", number: u.whatsappNumber ?? "", connectedAt: u.whatsappConnectedAt?.getTime() ?? null, live: u.whatsappLive }, aiMode: u.aiMode, aiCalls: u.aiCalls,
+  whatsapp: { status: u.whatsappNumber ? "CONNECTED" : "DISCONNECTED", number: u.whatsappNumber ?? "", connectedAt: u.whatsappConnectedAt?.getTime() ?? null, live: u.whatsappLive }, aiMode: u.aiMode, aiCalls: u.aiCalls, aiLive: u.aiLive, aiRingSeconds: u.aiRingSeconds,
 });
 const toChat = (c: ChatRow, last?: MessageRow & { voice: object | null }): Chat => ({ id: c.id, userId: c.userId, clientId: c.clientId, aiMode: c.aiMode, handover: c.handover, draft: c.draft, unread: c.unread, clientWrote: c.clientWrote, memory: c.memory as Chat["memory"], last: last ? toMessage(last) : null });
 const sound = { voice: { select: { messageId: true } } } as const;
@@ -47,7 +47,7 @@ export async function loadState(me: User): Promise<Database> {
     db.call.findMany({ where: own, orderBy: { at: "desc" }, take: 500, include: { client: true } }),
     isManager(me) ? db.activity.findMany({ where: { companyId }, orderBy: { at: "desc" }, take: 30 }) : [],
     reports ? db.message.groupBy({ by: ["author"], where: { chat: { companyId } }, _count: true }) : [],
-    reports ? db.call.groupBy({ by: ["userId"], where: { companyId, outcome: "MISSED" }, _count: true }) : [],
+    reports ? db.call.groupBy({ by: ["userId"], where: { companyId, outcome: "MISSED", direction: "IN", state: "DONE" }, _count: true }) : [],
     may("/follow-ups") ? db.pipeline.findMany({ where: { companyId, OR: [{ userId: null }, { userId: me.id }] }, orderBy: { createdAt: "asc" } }) : [],
     may("/follow-ups") ? db.followUp.findMany({ where: me.role === "AGENT" ? { companyId, userId: me.id } : { companyId }, orderBy: { createdAt: "desc" }, take: 500, include: { pipeline: true } }) : [],
     loadWorkspace(me),
@@ -81,7 +81,7 @@ export async function loadState(me: User): Promise<Database> {
     deals: deals.map((d) => ({ id: d.id, ref: d.ref, leadId: d.leadId, listingId: d.listingId, agentId: d.agentId, purpose: d.purpose, price: d.price, commissionPercent: d.commissionPercent, agentSharePercent: d.agentSharePercent, stage: d.stage, documents: d.documents as DealDocument[], commissionReceived: d.commissionReceived, closedOn: dateOnly(d.closedOn), createdAt: d.createdAt.getTime(), instalments: d.instalments.map((i) => ({ id: i.id, label: i.label, percent: i.percent, dueOn: dateOnly(i.dueOn)!, paid: i.paid })) })),
     tasks: tasks.map((t) => ({ id: t.id, title: t.title, details: t.details, status: t.status, priority: t.priority, dueOn: dateOnly(t.dueOn), assigneeId: t.assigneeId, createdAt: t.createdAt.getTime() })),
     chats: chats.map((c) => toChat(c, c.messages[0])),
-    calls: calls.map((c) => ({ id: c.id, clientId: c.clientId, userId: c.userId, direction: c.direction, channel: c.channel, handledBy: c.byAi ? "AI" as const : "PERSON" as const, outcome: c.outcome, seconds: c.seconds, at: c.at.getTime(), summary: c.summary, transcript: c.transcript as Database["calls"][number]["transcript"] })),
+    calls: calls.map((c) => ({ id: c.id, clientId: c.clientId, userId: c.userId, direction: c.direction, channel: c.channel, handledBy: c.byAi ? "AI" as const : "PERSON" as const, outcome: c.outcome, state: c.state, seconds: c.seconds, at: c.at.getTime(), summary: c.summary, transcript: c.transcript as Database["calls"][number]["transcript"] })),
     activity: activity.map((a) => ({ id: a.id, userId: a.userId, text: a.text, at: a.at.getTime() })),
     stats: { sentByAi: sent.find((s) => s.author === "AI")?._count ?? 0, sentByPeople: sent.find((s) => s.author === "PERSON")?._count ?? 0, missedCalls: Object.fromEntries(missed.map((m) => [m.userId, m._count])) },
   };

@@ -3,13 +3,14 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, Bot, Check, CheckCheck, CircleAlert, Clock, FlaskConical, MessageCircle, PhoneMissed, Plus, ScrollText, Send, X } from "lucide-react";
-import { aiModeHelp, aiModeLabels, canOpen, clientKinds, languages, stageLabels } from "@/lib/config";
+import { aiModeHelp, aiModeLabels, canOpen, clientKinds, languages, QUIET_MINUTES, REPLIED, stageLabels } from "@/lib/config";
 import { ago, callLength, cn, dateTime, shortMoney } from "@/lib/format";
 import { actions, effectiveAiMode, useMessages, useNow, useVisible } from "@/lib/store";
 import type { AiMode, Chat, ClientKind, Delivery, Sender } from "@/lib/types";
 import { Alert, attempt, Avatar, Badge, Button, buttonClass, Empty, Fact, Field, Form, Input, Modal, Options, PageHeader, SearchBox, Select, Textarea, TextButton, type Tone } from "@/components/ui";
 import { WhatsAppTabs } from "@/components/whatsapp-tabs";
 import { Recorder } from "@/components/recorder";
+import { AiCallButton } from "./ai-call";
 import { LeadModal } from "./forms";
 import { stageTones } from "./leads";
 
@@ -64,7 +65,7 @@ export function InboxView() {
                     <span className="min-w-0 flex-1">
                       <span className="flex justify-between gap-2"><span className={cn("truncate", c.unread ? "font-bold" : "font-semibold")}>{nameOf(c)}</span>{last && <span className="shrink-0 text-xs text-muted">{ago(last.at, now)}</span>}</span>
                       <span className="block truncate text-muted">{last ? `${last.author === "AI" ? "AI: " : last.author === "PERSON" ? "You: " : ""}${last.body}` : "No messages yet"}</span>
-                      {(c.handover || c.userId !== me.id) && <span className="mt-1 flex flex-wrap gap-1">{c.handover && <Badge tone="red">Needs a person</Badge>}{c.userId !== me.id && <Badge>{users.find((u) => u.id === c.userId)?.name}</Badge>}</span>}
+                      {(c.handover || c.userId !== me.id) && <span className="mt-1 flex flex-wrap gap-1">{c.handover && c.handover !== REPLIED && <Badge tone="gold">For you</Badge>}{c.userId !== me.id && <Badge>{users.find((u) => u.id === c.userId)?.name}</Badge>}</span>}
                     </span>
                     {c.unread > 0 && <span aria-label="Unread" className="size-2.5 shrink-0 rounded-full bg-brand" />}
                   </Link>
@@ -132,6 +133,7 @@ function Thread({ chat }: { chat: Chat }) {
           <Link href="/inbox" aria-label="All chats" className="grid size-9 place-items-center rounded-full hover:bg-gold-soft md:hidden"><ArrowLeft size={18} /></Link>
           <Avatar name={client.name} />
           <span className="min-w-0 flex-1 text-sm"><span className="block truncate font-semibold">{client.name}</span><span className="block truncate text-muted">{client.phone}</span></span>
+          {mine && <AiCallButton clientId={client.id} name={client.name} />}
           {mine ? (
             <label title={aiModeHelp[mode]} className="flex items-center gap-2 text-sm font-semibold"><Bot size={17} aria-hidden /> <span className="max-sm:sr-only">AI</span>
               <Select aria-label="AI in this chat" value={chat.aiMode ?? ""} onChange={(e) => attempt(() => actions.setChatAi(chat.id, (e.target.value || null) as AiMode | null))} className="mt-0! w-auto!">
@@ -158,7 +160,7 @@ function Thread({ chat }: { chat: Chat }) {
         </div>
         <div className="space-y-2 border-t border-line p-3">
           {!mine ? <Alert tone="blue">You are reading {owner.name}&apos;s inbox. Only {owner.name} can reply from this number.</Alert> : <>
-            {chat.handover && mode !== "OFF" && <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-gold-soft px-4 py-2 text-sm text-gold-dark"><span>AI is paused: {chat.handover}</span><TextButton onClick={() => attempt(() => actions.giveBackToAi(chat.id))}>Let AI continue</TextButton></div>}
+            {chat.handover && mode !== "OFF" && <p className="rounded-2xl bg-gold-soft px-4 py-2 text-sm text-gold-dark">{chat.handover === REPLIED ? `You replied, so the AI waits ${QUIET_MINUTES} minutes. Then it goes on by itself.` : `For you: ${chat.handover}. The AI goes on with the chat.`}</p>}
             {chat.draft && (
               <div className="rounded-2xl bg-sky-soft p-3 text-sm"><p className="mb-1 text-xs font-semibold text-sky-dark">AI suggests</p><p dir="auto">{chat.draft}</p>
                 <div className="mt-2 flex flex-wrap gap-2"><Button variant="dark" onClick={() => send(chat.draft!)}><Check size={15} /> Send</Button><Button onClick={() => { setText(chat.draft!); void attempt(() => actions.dropDraft(chat.id)); }}>Edit</Button><Button onClick={() => attempt(() => actions.dropDraft(chat.id))}>Dismiss</Button></div>
@@ -183,7 +185,7 @@ function Thread({ chat }: { chat: Chat }) {
           <ul className="space-y-2 text-sm">{chat.memory.map((m) => <li key={m.id} className="flex items-start gap-2 rounded-2xl bg-sky-soft p-3"><span className="min-w-0 flex-1 break-words">{m.text}</span>{mine && <button type="button" aria-label={`Forget: ${m.text}`} onClick={() => attempt(() => actions.forgetMemory(chat.id, m.id))} className="text-muted hover:text-brand"><X size={14} /></button>}</li>)}</ul>
           {!chat.memory.length && <p className="text-sm text-muted">Nothing yet. The AI writes down what matters about this client.</p>}
           {mine && <TextButton onClick={() => setNoting(true)}>Add</TextButton>}</div>
-        <div><h2 className="mb-2 text-sm font-semibold">Calls</h2>{theirCalls.length ? <ul className="space-y-2 text-sm">{theirCalls.slice(0, 5).map((c) => <li key={c.id} className="rounded-2xl bg-teal-soft p-3"><span className="flex justify-between gap-2 font-semibold"><span>{c.outcome === "MISSED" ? "Missed" : callLength(c.seconds)}</span><span className="font-normal text-muted">{dateTime(c.at)}</span></span>{c.summary}</li>)}</ul> : <p className="text-sm text-muted">No calls yet.</p>}</div>
+        <div><h2 className="mb-2 text-sm font-semibold">Calls</h2>{theirCalls.length ? <ul className="space-y-2 text-sm">{theirCalls.slice(0, 5).map((c) => <li key={c.id} className="rounded-2xl bg-teal-soft p-3"><span className="flex justify-between gap-2 font-semibold"><span>{c.state !== "DONE" ? "Now" : c.outcome === "MISSED" ? (c.direction === "IN" ? "Missed" : "No answer") : callLength(c.seconds)}</span><span className="font-normal text-muted">{dateTime(c.at)}</span></span>{c.summary}</li>)}</ul> : <p className="text-sm text-muted">No calls yet.</p>}</div>
         {canOpen(me.role, "/leads") && <div><h2 className="mb-2 text-sm font-semibold">Leads</h2>
           <ul className="space-y-2">{theirLeads.map((l) => <li key={l.id}><Link href={`/leads/${l.id}`} className="inset-panel block rounded-2xl p-3 text-sm hover:border-gold"><span className="block font-semibold">{l.area}</span><span className="flex items-center justify-between gap-2 text-muted">{shortMoney(l.budget)}<Badge tone={stageTones[l.stage]}>{stageLabels[l.stage]}</Badge></span></Link></li>)}</ul>
           <TextButton onClick={() => setAddLead(true)}>Add lead</TextButton></div>}

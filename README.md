@@ -16,7 +16,7 @@ Built with Next.js 16, Prisma 7 and PostgreSQL.
 | AI follow-ups: pipelines of messages, voice messages and tasks | Real. By itself only while the WhatsApp server runs |
 | AI memory: what it learned about a client, per chat | Real, kept in the database |
 | Team chat, boards (like Trello) and tickets | Real |
-| AI that talks live in a WhatsApp call | Not built yet; a pipeline makes a task to call instead |
+| AI that talks live in WhatsApp calls (English) | Real: picks up when the agent does not, and calls clients. Needs the WhatsApp server, the ElevenLabs key and "Live calls" in Settings. New: try it with your own second number first |
 | Listing photos | Not connected yet |
 
 ## Start
@@ -136,8 +136,12 @@ TEST_DATABASE_URL=postgresql://user:pass@localhost:5432/crm_test npm test
   under AI assistant. It cannot send a price that is in no source, save a budget the client did not name, or book a viewing:
   it makes a task for the agent. Free models are often busy; when nothing
   answers, the chat goes to a person until the client writes again.
-- **Calls stay in WhatsApp**: the AI cannot pick up a live call yet. So after a missed call the
-  AI sends a voice message, listens to the client's voice message and answers with its voice.
+- **Live calls** use `baileys-voip` for the sound and an ElevenLabs agent that hears, thinks and speaks. They are off until a user turns
+  them on. The AI picks up only for CRM clients in chats where it answers by itself, says that it is an AI and that the talk is
+  written down, and speaks English. By itself it calls only from 9:00 to 18:00, and only clients who agreed or wrote first.
+  The talk is saved in the CRM and deleted at ElevenLabs. Every minute costs ElevenLabs credits, and the free plan has few.
+  When a live call is not possible, the AI answers a missed call with a voice message.
+- **Messages do not mention the AI**, but it never claims to be a human: a client who asks gets an answer from the agent.
 - **Languages**: 14 languages that are common in Dubai. Urdu and Pashto are hard to tell apart from others by sound, so the
   language in the client's profile helps.
 - **Rules** (roles, permits, clashes) are checked in `src/server/actions.ts`. Checks in the browser are only for comfort.

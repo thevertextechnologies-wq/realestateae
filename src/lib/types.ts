@@ -23,6 +23,9 @@ export type User = {
   aiMode: AiMode;
   /** The AI answers missed WhatsApp calls and voice messages with its voice. */
   aiCalls: boolean;
+  /** The AI talks in live WhatsApp calls. */
+  aiLive: boolean;
+  aiRingSeconds: number;
 };
 
 export type ClientKind = "BUYER" | "TENANT" | "OWNER" | "INVESTOR";
@@ -139,7 +142,7 @@ export type Chat = {
   clientId: string;
   /** Empty: follow the user's own setting. */
   aiMode: AiMode | null;
-  /** Why the AI stepped back and a person is needed. */
+  /** What the AI needs the agent for, or REPLIED. The AI goes on with the chat. */
   handover: string | null;
   draft: string | null;
   unread: number;
@@ -149,6 +152,8 @@ export type Chat = {
   last: Message | null;
 };
 
+/** Only calls of the AI are ever something else than DONE. */
+export type CallState = "WAITING" | "RINGING" | "TALKING" | "STOPPING" | "DONE";
 export type CallOutcome = "ANSWERED" | "MISSED";
 /** WEB is not used at the moment. */
 export type CallChannel = "PHONE" | "WHATSAPP" | "WEB";
@@ -160,6 +165,7 @@ export type Call = {
   channel: CallChannel;
   handledBy: "PERSON" | "AI";
   outcome: CallOutcome;
+  state: CallState;
   seconds: number;
   at: number;
   summary: string;
@@ -217,14 +223,14 @@ export type Database = Workspace & {
 };
 
 export type AiRunStatus = "RUNNING" | "ANSWERED" | "DRAFTED" | "HANDED_OVER" | "SKIPPED" | "FAILED";
-export type AiRun = { id: string; kind: "TEXT" | "VOICE"; status: AiRunStatus; client: string; /** Whose number. */ person: string; chatId: string; question: string; reply: string; reason: string; model: string; modelCalls: number; toolCalls: number; tokensIn: number; tokensOut: number; ms: number; at: number };
+export type AiRun = { id: string; kind: "TEXT" | "VOICE" | "CALL"; status: AiRunStatus; client: string; /** Whose number. */ person: string; chatId: string; question: string; reply: string; reason: string; model: string; modelCalls: number; toolCalls: number; tokensIn: number; tokensOut: number; ms: number; at: number };
 export type AiStep = { id: string; type: "MODEL" | "TOOL" | "RULE" | "HEARING" | "SPEECH"; name: string; input: unknown; output: unknown; ok: boolean; ms: number; tokensIn: number; tokensOut: number; at: number };
 export type AiRunDetails = AiRun & { steps: AiStep[] };
 export type AiLog = { runs: AiRun[]; more: boolean; day: { total: number; answered: number; handedOver: number; failed: number; modelCalls: number; averageMs: number } };
 
 export type PipelineTrigger = "NEW_LEAD" | "NO_REPLY" | "AFTER_VIEWING" | "MANUAL";
 /** `wait` counts from the step before. `exact`: send the text as it is; otherwise it tells the AI what to write. */
-export type PipelineStep = { id: string; kind: "MESSAGE" | "VOICE" | "TASK"; wait: number; unit: "MINUTES" | "HOURS" | "DAYS"; exact: boolean; text: string };
+export type PipelineStep = { id: string; kind: "MESSAGE" | "VOICE" | "CALL" | "TASK"; wait: number; unit: "MINUTES" | "HOURS" | "DAYS"; exact: boolean; text: string };
 export type Pipeline = { id: string; /** For the whole team, not one person. */ shared: boolean; name: string; trigger: PipelineTrigger; prompt: string; steps: PipelineStep[]; hoursFrom: string; hoursTo: string; active: boolean };
 export type FollowUp = { id: string; pipelineId: string; pipeline: string; steps: number; leadId: string; clientId: string; userId: string; step: number; status: "ACTIVE" | "DONE" | "REPLIED" | "STOPPED"; reason: string; nextAt: number; busy: boolean; log: { at: number; step: number; did: string }[]; createdAt: number };
 

@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowDown, ArrowUp, ClipboardList, MessageCircle, Mic, Play, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ClipboardList, MessageCircle, Mic, PhoneCall, Play, Plus, Trash2 } from "lucide-react";
 import { isManager } from "@/lib/config";
 import { cn, dateTime } from "@/lib/format";
 import { DAILY_LIMIT, stepLabels, templates, triggerHelp, triggerLabels, unitLabels, waitText } from "@/lib/pipeline";
@@ -9,7 +9,7 @@ import { actions, useNow, useVisible } from "@/lib/store";
 import type { FollowUp, Lead, Pipeline, PipelineStep, PipelineTrigger } from "@/lib/types";
 import { Alert, attempt, Badge, Button, Card, Checkbox, Empty, Field, Form, Input, Modal, Options, PageHeader, Segmented, Select, Textarea, TextButton, toast, type Tone } from "@/components/ui";
 
-const icons = { MESSAGE: MessageCircle, VOICE: Mic, TASK: ClipboardList };
+const icons = { MESSAGE: MessageCircle, VOICE: Mic, CALL: PhoneCall, TASK: ClipboardList };
 const states: Record<FollowUp["status"], [string, Tone]> = { ACTIVE: ["Running", "blue"], DONE: ["Finished", "grey"], REPLIED: ["Client answered", "green"], STOPPED: ["Stopped", "red"] };
 const newStep = (): PipelineStep => ({ id: crypto.randomUUID(), kind: "MESSAGE", wait: 1, unit: "DAYS", exact: false, text: "" });
 const whenText = (f: FollowUp, now: number) => (f.busy ? "Working on it now" : f.reason ? `${f.reason}. Next try ${dateTime(f.nextAt)}` : f.nextAt <= now ? "Due now" : `Next step ${dateTime(f.nextAt)}`);
@@ -94,7 +94,7 @@ function PipelineModal({ pipeline: p, boss, onClose }: { pipeline: Partial<Pipel
   return (
     <Modal wide title={p.id ? "Edit pipeline" : "New pipeline"} onClose={onClose}>
       <Form submitLabel="Save pipeline" onCancel={onClose} onSubmit={async (v) => {
-        await actions.savePipeline({ id: p.id, name: v.name, shared: v.shared === "on", trigger, prompt: v.prompt, hoursFrom: v.hoursFrom, hoursTo: v.hoursTo, steps: steps.map((s) => ({ ...s, exact: s.kind === "TASK" || s.exact, text: s.text.trim() })) });
+        await actions.savePipeline({ id: p.id, name: v.name, shared: v.shared === "on", trigger, prompt: v.prompt, hoursFrom: v.hoursFrom, hoursTo: v.hoursTo, steps: steps.map((s) => ({ ...s, exact: s.kind === "TASK" || (s.kind !== "CALL" && s.exact), text: s.text.trim() })) });
         toast(p.active ? "Saved" : "Saved. Turn it on when you are ready");
         onClose();
       }}>
@@ -113,8 +113,8 @@ function PipelineModal({ pipeline: p, boss, onClose }: { pipeline: Partial<Pipel
                 <Field label="Unit" className="w-32"><Select value={s.unit} onChange={(e) => change(s.id, { unit: e.target.value as PipelineStep["unit"] })}><Options of={unitLabels} /></Select></Field>
                 <span className="flex">{([["Move up", ArrowUp, () => move(i, -1), i === 0], ["Move down", ArrowDown, () => move(i, 1), i === steps.length - 1], ["Remove step", Trash2, () => setSteps(steps.filter((x) => x.id !== s.id)), steps.length === 1]] as const).map(([label, Icon, run, off]) => <button key={label} type="button" aria-label={label} disabled={off} onClick={run} className={cn("grid size-10 place-items-center rounded-full hover:bg-navy/7 disabled:opacity-30", label === "Remove step" && "text-red-700")}><Icon size={16} /></button>)}</span>
               </div>
-              <Field className="mt-3" label={s.kind === "TASK" ? "Task" : s.exact ? "Text to send" : "What the AI should write"} hint={s.kind === "TASK" ? "The whole team can read tasks, so do not write client names." : s.exact ? "{name}, {agent} and {company} are filled in. The AI does not change it." : undefined}><Textarea required rows={2} minLength={3} maxLength={1000} value={s.text} onChange={(e) => change(s.id, { text: e.target.value })} /></Field>
-              {s.kind !== "TASK" && <Checkbox checked={s.exact} onChange={(e) => change(s.id, { exact: e.target.checked })} label="Send my text word for word, without AI writing" />}
+              <Field className="mt-3" label={s.kind === "TASK" ? "Task" : s.kind === "CALL" ? "What the AI should reach in the call" : s.exact ? "Text to send" : "What the AI should write"} hint={s.kind === "TASK" ? "The whole team can read tasks, so do not write client names." : s.kind === "CALL" ? "Only from 9:00 to 18:00. When the AI cannot call, a task for the agent is made instead." : s.exact ? "{name}, {agent} and {company} are filled in. The AI does not change it." : undefined}><Textarea required rows={2} minLength={3} maxLength={1000} value={s.text} onChange={(e) => change(s.id, { text: e.target.value })} /></Field>
+              {s.kind !== "TASK" && s.kind !== "CALL" && <Checkbox checked={s.exact} onChange={(e) => change(s.id, { exact: e.target.checked })} label="Send my text word for word, without AI writing" />}
             </li>
           ))}</ol>
           <Button className="mt-3" disabled={steps.length >= 10} onClick={() => setSteps([...steps, newStep()])}><Plus size={16} /> Add step</Button>

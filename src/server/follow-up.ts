@@ -6,6 +6,7 @@ import { DAILY_LIMIT, insideHours } from "@/lib/pipeline";
 import type { Assistant, FollowUp } from "@/lib/types";
 import { writeFollowUp, type AgentChat } from "./agent";
 import { redact } from "./ai";
+import { CALL_HOURS, OPEN, orderCall, whyNoCall } from "./ai-calls";
 import { startRun } from "./ai-log";
 import { everything, historyOf, lock, modeOf, toSend } from "./answer";
 import { db, type Tx } from "./db";
@@ -82,13 +83,14 @@ async function work(f: Row, byHand: boolean) {
   const open = insideHours(now, pipeline);
   if (!byHand && open > now) return later(f.id, open, "");
 
-  if (step.kind === "TASK") return void (await db.$transaction(async (tx) => {
+  const makeTask = (title: string, did: string) => db.$transaction(async (tx) => {
     await lock(tx, f.companyId);
     if (!(await still(tx, f))) return;
     // The whole team sees tasks, so the client's name stays out.
-    await tx.task.create({ data: { companyId: f.companyId, assigneeId: user.id, title: step.text.slice(0, 120) + ` (client ...${client.phone.slice(-4)})`, details: `From the pipeline "${pipeline.name}". Open the lead to see more.`, priority: "HIGH", dueOn: new Date(`${isoDay(now)}T00:00:00Z`) } });
-    await advance(tx, f, "Task made");
-  }));
+    await tx.task.create({ data: { companyId: f.companyId, assigneeId: user.id, title: title.slice(0, 120) + ` (client ...${client.phone.slice(-4)})`, details: `From the pipeline "${pipeline.name}". Open the lead to see more.`, priority: "HIGH", dueOn: new Date(`${isoDay(now)}T00:00:00Z`) } });
+    await advance(tx, f, did);
+  });
+  if (step.kind === "TASK") return void (await makeTask(step.text, "Task made"));
 
   if (!user.whatsappNumber) return later(f.id, now + HOUR, "Waiting: WhatsApp is not linked");
   const viewing = lead.viewings[0]?.startsAt.getTime() ?? 0;
@@ -103,6 +105,23 @@ async function work(f: Row, byHand: boolean) {
   if (!client.optIn && !chat.clientWrote) return end(f.id, "The client has not agreed to WhatsApp messages");
   if (modeOf(chat) === "OFF") return later(f.id, now + HOUR, "Waiting: the AI is off for this chat");
   if (chat.draft) return later(f.id, now + HOUR, "Waiting: a draft in this chat is not sent yet");
+  if (await db.call.findFirst({ where: { userId: user.id, clientId: client.id, ...OPEN } })) return later(f.id, now + 2 * MINUTE, "Waiting: the AI is calling this client");
+  if (step.kind === "CALL") {
+    const legal = insideHours(now, CALL_HOURS);
+    if (!byHand && legal > now) return later(f.id, legal, "Waiting: calls are only allowed from 9:00 to 18:00");
+    const no = modeOf(chat) !== "AUTO" ? "The AI does not act by itself in this chat" : await db.$transaction(async (tx) => {
+      await lock(tx, f.companyId);
+      if (!(await still(tx, f))) return "";
+      const reason = await whyNoCall(tx, chat);
+      if (reason) return reason;
+      await orderCall(tx, chat, [step.text, pipeline.prompt].filter(Boolean).join("\n"));
+      await advance(tx, f, "The AI calls", new Date());
+      return "";
+    });
+    // A person calls when the AI cannot.
+    if (no) await makeTask("Call this client", `Task made instead of an AI call: ${no}`);
+    return;
+  }
 
   // ---------- Write it ----------
   const clean = (text: string) => redact(text, [client.name]);

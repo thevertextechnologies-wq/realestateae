@@ -3,7 +3,7 @@ import Link from "next/link";
 import { aiModeHelp, aiModeLabels } from "@/lib/config";
 import { actions, currentUser, useDb } from "@/lib/store";
 import type { AiMode } from "@/lib/types";
-import { attempt, buttonClass, Card, Checkbox, Field, Form, Input, PageHeader, Segmented, Textarea, toast } from "@/components/ui";
+import { attempt, buttonClass, Card, Checkbox, Field, Form, Input, PageHeader, Segmented, Select, Textarea, toast } from "@/components/ui";
 import { PhoneLinkCard } from "./phone-link";
 
 export function SettingsView() {
@@ -20,6 +20,9 @@ export function SettingsView() {
           <Segmented label="AI replies" options={Object.entries(aiModeLabels) as [AiMode, string][]} value={me.aiMode} onChange={(aiMode) => attempt(() => actions.setMyAi({ aiMode }), "Saved")} />
           <p className="mb-3 mt-2 text-sm text-muted">{aiModeHelp[me.aiMode]} You can choose differently inside each chat.</p>
           <Checkbox checked={me.aiCalls} onChange={(e) => attempt(() => actions.setMyAi({ aiCalls: e.target.checked }), "Saved")} label="The AI answers my missed WhatsApp calls and voice messages with its voice" />
+          <Checkbox checked={me.aiLive} disabled={!data.voiceReady} onChange={(e) => attempt(() => actions.setMyAi({ aiLive: e.target.checked }), "Saved")} label="Live calls: the AI talks with my clients in WhatsApp calls" />
+          {me.aiLive ? <div className="ms-7 mt-1"><Field label="The AI picks up when I have not answered for" hint="Only for CRM clients in chats where the AI answers by itself. It says that it is an AI and that the talk is written down."><Select value={me.aiRingSeconds} onChange={(e) => attempt(() => actions.setMyAi({ aiRingSeconds: Number(e.target.value) }), "Saved")}>{[5, 10, 15, 20, 25].map((n) => <option key={n} value={n}>{n} seconds</option>)}</Select></Field></div>
+            : <p className="ms-7 text-sm text-muted">{data.voiceReady ? "When it is on, the AI picks up calls you do not answer, and can call clients for you." : "Needs the ElevenLabs key on the server."}</p>}
           <div className="mt-4 border-t border-line pt-4"><Form submitLabel="Save instructions" onSubmit={async (v) => { await actions.setMyInstructions(v.aiInstructions); toast("Saved"); }}><Field label="My own instructions for the AI" hint="Only for my number, on top of the company's. Do not write private client details here."><Textarea name="aiInstructions" rows={4} maxLength={2000} defaultValue={data.myInstructions} placeholder="Sign with my first name. Offer viewings only in the afternoon." /></Field></Form></div>
         </Card>
         {me.role === "OWNER" && <Card title="Company" section="/listings" className="lg:col-span-2">

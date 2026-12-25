@@ -155,7 +155,7 @@ test("chats: own number only, and no first message without permission", async ()
   await run("agent", "testMissedCall", { chatId }); await settled();
   assert.equal((await state("agent")).calls[0].outcome, "MISSED");
 });
-test("AI answers alone, steps back, and keeps quiet after a person", async () => {
+test("AI answers alone, asks the agent for help and goes on, and waits after a person", async () => {
   const chatId = await chatFor("AUTO");
   const last = async () => (await s.loadMessages(u.agent, chatId)).messages.at(-1)!;
   says("Hello [client], yes.");
@@ -164,13 +164,17 @@ test("AI answers alone, steps back, and keeps quiet after a person", async () =>
   assert.ok(!/Layla|123 4567|l@x\.com/.test(sent), "personal details must not reach the AI");
   sent = "";
   await run("agent", "testClientMessage", { chatId, body: "What is your BEST price?" }); await settled();
-  assert.equal(sent, "");
+  assert.match(sent, /do not discuss it/);
   assert.match((await state("agent")).chats[0].handover!, /best price/);
+  assert.equal((await state("agent")).tasks.filter((t) => /best price/.test(t.title) && !/Layla/.test(t.title)).length, 1);
   await run("agent", "testClientMessage", { chatId, body: "Hello?" }); await settled();
-  assert.equal((await last()).author, "CLIENT");
-  await run("agent", "giveBackToAi", { chatId });
+  assert.deepEqual([(await last()).author, (await state("agent")).chats[0].handover], ["AI", null], "it goes on by itself");
   await run("agent", "sendMessage", { chatId, body: "I am here" });
-  assert.ok((await state("agent")).chats[0].handover);
+  await run("agent", "testClientMessage", { chatId, body: "Thanks" }); await settled();
+  assert.equal((await last()).author, "CLIENT", "a person is writing here");
+  await s.db.message.updateMany({ where: { author: "PERSON" }, data: { at: new Date(Date.now() - 11 * 60_000) } });
+  await run("agent", "testClientMessage", { chatId, body: "Are you there?" }); await settled();
+  assert.equal((await last()).author, "AI");
 });
 test("a person who replies while the AI thinks wins", async () => {
   const chatId = await chatFor("AUTO");
@@ -259,7 +263,6 @@ test("odd tool calls do no harm, and a tool can call a person", async () => {
   await write(chatId, "Can you do cheaper?");
   assert.match((await state("agent")).chats[0].handover!, /negotiate/);
   assert.ok((await s.loadMessages(u.agent, chatId)).messages.some((m) => m.author === "AI" && m.body === "One moment, Layla."));
-  await run("agent", "giveBackToAi", { chatId });
   says({ tool: "get_client_record", with: {} });
   await write(chatId, "Hello?");
   assert.match((await state("agent")).chats[0].handover!, /could not find/);
