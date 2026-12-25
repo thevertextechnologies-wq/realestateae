@@ -2,7 +2,7 @@
 import type { Delivery, Prisma, User } from "@/generated/prisma/client";
 import type { Assistant, Call } from "@/lib/types";
 import { runAgent, type AgentChat } from "./agent";
-import { redact } from "./ai";
+import { redact, wasDown } from "./ai";
 import { startRun } from "./ai-log";
 import { db, type Tx } from "./db";
 import { clientAnswered, personWrote } from "./follow-up-rules";
@@ -52,6 +52,7 @@ export async function answerClient(chatId: string, messageId: string) {
   const start = await db.chat.findUnique({ where: { id: chatId }, include: everything });
   const heard = await db.voiceNote.findUnique({ where: { messageId } });
   if (!start) return;
+  if (wasDown(start.handover)) { await db.chat.updateMany({ where: { id: chatId, handover: start.handover }, data: { handover: null } }); start.handover = null; }
   const on = !start.handover && modeOf(start) !== "OFF";
   // A voice message is written down even when the AI does not answer, so the agent can read it.
   if (!on && !(heard && start.user.aiCalls && voiceReady())) return;

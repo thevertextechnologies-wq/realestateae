@@ -1,4 +1,4 @@
-/** Talks to the language models of OpenRouter, and keeps personal details away from them. */
+/** Talks to the language models of OpenRouter and Groq, and keeps personal details away from them. */
 import type { Assistant } from "@/lib/types";
 import type { Run } from "./ai-log";
 
@@ -7,6 +7,15 @@ import type { Run } from "./ai-log";
  * Do not add scaledown/toolcall: it only calls tools and never writes a message.
  */
 const FREE_MODELS = ["recursive/flint-v1.1:free", "z-ai/glm-5.3:free", "google/gemma-4-31b-it:free"];
+/** Groq is free too and answers within seconds. With its key it is asked first, and OpenRouter when it is busy. */
+const GROQ = "groq/";
+const GROQ_MODEL = `${GROQ}openai/gpt-oss-120b`;
+const models = () => [
+  ...(process.env.OPENROUTER_API_KEY && process.env.OPENROUTER_MODEL ? [process.env.OPENROUTER_MODEL] : []),
+  ...(process.env.GROQ_API_KEY ? [GROQ_MODEL] : []),
+  ...(process.env.OPENROUTER_API_KEY && !process.env.OPENROUTER_MODEL ? FREE_MODELS : []),
+];
+export const aiReady = () => models().length > 0;
 export type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
 export type Turn = { role: "system" | "user" | "assistant"; content: string | null; tool_calls?: ToolCall[] } | { role: "tool"; tool_call_id: string; content: string };
 type Answer = { choices?: { finish_reason?: string; message?: { content?: string | null; tool_calls?: ToolCall[] } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number }; error?: { message?: string; metadata?: { raw?: string } } } | null;
@@ -16,6 +25,8 @@ const restUntil = new Map<string, number>();
 const rest = (model: string, seconds: number) => restUntil.set(model, Date.now() + seconds * 1000);
 /** Why no model answered. The person who takes over reads this. */
 export class AiDown extends Error {}
+/** The AI only paused because it did not work. With the next message it tries again. */
+export const wasDown = (handover: string | null) => /^the (AI (is (busy|not set up)|took too long|stopped working|account)|free AI messages)/.test(handover ?? "");
 
 type Good = { text: string; calls: ToolCall[] };
 /** After this long without an answer, the next model starts too and the first good answer wins. */
@@ -25,16 +36,18 @@ async function ask(model: string, messages: Turn[], tools: object[], run: Run, e
   const began = Date.now();
   let status = 0, problem = "", data: Answer = null;
   try {
-    const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    const groq = model.startsWith(GROQ);
+    const res = await fetch(groq ? "https://api.groq.com/openai/v1/chat/completions" : "https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
       signal: AbortSignal.any([won, AbortSignal.timeout(Math.max(1000, Math.min(end - began, 100_000)))]),
-      headers: { authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, "content-type": "application/json" },
+      headers: { authorization: `Bearer ${groq ? process.env.GROQ_API_KEY : process.env.OPENROUTER_API_KEY}`, "content-type": "application/json" },
       body: JSON.stringify({
-        model, messages, temperature: 0.2, max_tokens: 3000,
+        model: groq ? model.slice(GROQ.length) : model, messages, temperature: 0.2,
         ...(tools.length ? { tools } : {}),
-        reasoning: { effort: "low", exclude: true },
-        // Only providers that neither keep nor train on what they receive.
-        provider: { data_collection: "deny" },
+        // Groq counts the longest possible answer against its limit per minute.
+        ...(groq ? { max_completion_tokens: 1200, reasoning_effort: "low", include_reasoning: false }
+          // Only providers that neither keep nor train on what they receive.
+          : { max_tokens: 3000, reasoning: { effort: "low", exclude: true }, provider: { data_collection: "deny" } }),
       }),
     });
     status = res.status;
@@ -49,15 +62,17 @@ async function ask(model: string, messages: Turn[], tools: object[], run: Run, e
     input: { messages: messages.length }, output: ok ? { text, tools: calls.map((c) => c.function.name) } : { ...(status ? { status } : {}), problem: (problem || `empty answer (${choice?.finish_reason ?? "no choice"})`).slice(0, 300) },
   });
   if (ok) return { text, calls };
-  if (/per-day/i.test(problem)) return new AiDown("the free AI messages for today are used up");
-  if (status === 401 || status === 402) return new AiDown("the AI account does not work");
-  if (!won.aborted) rest(model, status === 404 ? 600 : 60);
+  // The other service may still work.
+  const only = !(process.env.GROQ_API_KEY && process.env.OPENROUTER_API_KEY);
+  if (only && /per-day/i.test(problem)) return new AiDown("the free AI messages for today are used up");
+  if (only && (status === 401 || status === 402)) return new AiDown("the AI account does not work");
+  if (!won.aborted) rest(model, [401, 402, 404].includes(status) || /per-day/i.test(problem) ? 600 : 60);
   return null;
 }
 
 /** One answer from the first model that can give it. Every try is logged. */
 export async function complete(messages: Turn[], tools: object[], run: Run, end: number): Promise<Good> {
-  const all = process.env.OPENROUTER_MODEL ? [process.env.OPENROUTER_MODEL] : FREE_MODELS;
+  const all = models();
   const resting = (m: string) => Math.max(0, (restUntil.get(m) ?? 0) - Date.now());
   const order = [...all].sort((a, b) => resting(a) - resting(b)), queue = [...order, "pause", ...order];
   const running = new Map<string, Promise<{ model: string; result: Good | AiDown | null }>>(), winner = new AbortController();

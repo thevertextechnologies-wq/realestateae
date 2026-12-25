@@ -87,6 +87,25 @@ export async function saveHistory(userId: string, chats: OldChat[]) {
   });
 }
 
+const added = { startsWith: "Added by itself" };
+/** Clients that came in by themselves and still show a number instead of a name. */
+export async function hasUnnamed(userId: string) {
+  const rows = await db.client.findMany({ where: { agentId: userId, notes: added }, select: { name: true, phone: true } });
+  return rows.some((c) => c.name === c.phone);
+}
+/**
+ * Gives those clients their name. The one from the phone's contact list also replaces the name people gave themselves,
+ * as long as the client is new; later a user may have changed it. Contacts who are not clients are not kept.
+ */
+export async function saveNames(userId: string, contacts: { phone: string; name: string; own: boolean }[]) {
+  const names = new Map(contacts.flatMap((c) => { const phone = cleanPhone(c.phone), name = c.name.trim().slice(0, 100); return phone && name.length > 1 ? [[phone, { name, own: c.own }] as const] : []; }));
+  if (!names.size) return 0;
+  const rows = (await db.client.findMany({ where: { agentId: userId, notes: added, phone: { in: [...names.keys()] } } })).filter((c) => { const n = names.get(c.phone)!; return n.name !== c.name && (c.name === c.phone || (n.own && c.createdAt.getTime() > Date.now() - 3_600_000)); });
+  // Only if nobody changed the name meanwhile.
+  if (rows.length) await db.$transaction(rows.map((c) => db.client.updateMany({ where: { id: c.id, name: c.name }, data: { name: names.get(c.phone)!.name } })));
+  return rows.length;
+}
+
 /** Returns the message that still needs its sound. */
 export async function saveMissedCall(userId: string, number: string, fresh: boolean): Promise<string | null> {
   const phone = cleanPhone(number);

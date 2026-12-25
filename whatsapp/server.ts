@@ -5,7 +5,7 @@
 import { appendFileSync, existsSync, statSync, truncateSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import type { OldChat } from "../src/server/whatsapp/inbox";
-import type { WAMessage, WASocket, SignalDataTypeMap, AuthenticationState, BaileysEventMap, WACallEvent } from "baileys";
+import type { Contact, WAMessage, WASocket, SignalDataTypeMap, AuthenticationState, BaileysEventMap, WACallEvent } from "baileys";
 
 if (existsSync(".env.local")) process.loadEnvFile(".env.local");
 const LOG = "whatsapp-server.log";
@@ -28,7 +28,7 @@ async function main() {
   const { db } = await import("../src/server/db");
   const { answerClient, speakMessage } = await import("../src/server/answer");
   const { forgetKeys, readKeys, writeKeys } = await import("../src/server/whatsapp/keys");
-  const { HISTORY, isKnown, saveAnsweredCall, saveArrived, saveDelivery, saveHistory, saveMissedCall } = await import("../src/server/whatsapp/inbox");
+  const { HISTORY, isKnown, saveAnsweredCall, saveArrived, saveDelivery, saveHistory, saveMissedCall, saveNames, hasUnnamed } = await import("../src/server/whatsapp/inbox");
   const { claim, nextMessages, releaseStuck, setDelivery } = await import("../src/server/whatsapp/outbox");
   const { dropLease, holdLease, linked, setLink, unlinked } = await import("../src/server/whatsapp/link");
   const { dueFollowUp, enrol, runFollowUp } = await import("../src/server/follow-up");
@@ -96,6 +96,16 @@ async function main() {
     // After a long break, old questions are for a person.
     if (saved.answer && Date.now() - at.getTime() < 2 * 3_600_000) answerSoon(saved.chatId, saved.messageId);
   }
+  /** `own`: from the phone's contact list, not the name people gave themselves. */
+  async function named(s: Session, contacts: Partial<Contact>[], own: boolean) {
+    const found = [];
+    for (const c of contacts) {
+      const name = own ? c.name : c.name || c.notify, phone = name ? await phoneOf(s, c.phoneNumber, c.id, c.lid) : null;
+      if (name && phone) found.push({ phone, name, own });
+    }
+    const saved = s.ended ? 0 : await saveNames(s.userId, found);
+    if (saved) say("names", { user: s.userId, saved });
+  }
   /** The chats from before the phone was linked. WhatsApp sends them in parts, right after linking. */
   async function oldChats(s: Session, { chats, contacts, messages, lidPnMappings }: BaileysEventMap["messaging-history.set"]) {
     const number = new Map((lidPnMappings ?? []).map((x) => [x.lid, x.pn])), names = new Map<string, string>(), byChat = new Map<string, WAMessage[]>();
@@ -119,6 +129,7 @@ async function main() {
       old.push({ phone, name, messages: rows });
     }
     if (!s.ended) say("old chats", { user: s.userId, received: messages.length, found: byChat.size, saved: await saveHistory(s.userId, old) });
+    await named(s, contacts, false);
   }
   async function called(s: Session, c: WACallEvent) {
     if (c.isGroup) return;
@@ -220,6 +231,7 @@ async function main() {
     /** Apart from the queue, so new messages do not wait for hundreds of old ones. */
     let past = Promise.resolve();
     sock.ev.on("messaging-history.set", (h) => { past = past.then(() => oldChats(s, h)).catch((e) => say("old chats not saved", { user: userId, problem: reason(e) })); });
+    sock.ev.on("contacts.upsert", (c) => { past = past.then(() => named(s, c, true)).catch((e) => say("names not saved", { user: userId, problem: reason(e) })); });
     sock.ev.on("messages.upsert", ({ messages }) => { for (const m of messages) if (m.key.remoteJid && personal(m.key.remoteJid)) inOrder(() => arrived(s, m)); });
     sock.ev.on("messages.update", (updates) => {
       for (const { key, update } of updates) if (key.fromMe && key.id && update.status != null) {
@@ -238,6 +250,11 @@ async function main() {
           await releaseStuck(userId);
           s.open = true; s.tries = 0;
           say("linked", { user: userId });
+          // Asks for the contact list once more. Right after linking it comes by itself.
+          if (auth.creds.accountSyncCounter && (await hasUnnamed(userId))) {
+            await auth.keys.set({ "app-state-sync-version": { critical_unblock_low: null } });
+            void sock.resyncAppState(["critical_unblock_low"], true).catch((e) => say("no contact list", { user: userId, problem: reason(e) }));
+          }
         }
         if (connection === "close") {
           s.open = false; s.ended = true;

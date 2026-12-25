@@ -2,6 +2,7 @@
 import { canOpen } from "@/lib/config";
 import type { Assistant, Chat, Database, DealDocument, FollowUp, Message, PipelineStep, User as PublicUser } from "@/lib/types";
 import type { Chat as ChatRow, Message as MessageRow, User } from "@/generated/prisma/client";
+import { aiReady } from "./ai";
 import { db } from "./db";
 import { refuse } from "./errors";
 import { dateOnly, isManager } from "./people";
@@ -66,7 +67,7 @@ export async function loadState(me: User): Promise<Database> {
     followUps: followUps.map((f) => ({ id: f.id, pipelineId: f.pipelineId, pipeline: f.pipeline.name, steps: (f.pipeline.steps as PipelineStep[]).length, leadId: f.leadId, clientId: f.clientId, userId: f.userId, step: f.step, status: f.status, reason: f.reason, nextAt: f.nextAt.getTime(), busy: !!f.busyUntil && f.busyUntil.getTime() > Date.now(), log: f.log as FollowUp["log"], createdAt: f.createdAt.getTime() })),
     link: { status: link?.status ?? "OFF", qr: link?.status === "SCAN" ? link.qr : null, problem: link?.problem ?? "", serverOnline: online, autoAdd: me.whatsappAutoAdd },
     senders: senders.map((x) => ({ id: x.id, phone: x.phone, name: x.name, at: x.at.getTime() })),
-    aiReady: !!process.env.OPENROUTER_API_KEY,
+    aiReady: aiReady(),
     voiceReady: !!process.env.ELEVENLABS_API_KEY,
     users: users.map(publicUser),
     clients: known.map((c) => {

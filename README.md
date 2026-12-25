@@ -44,6 +44,7 @@ Add these under Settings, Environment Variables. The values are in your own `.en
 | `OPENROUTER_API_KEY` | Yes, for the AI |
 | `ELEVENLABS_API_KEY` | Yes, for voice messages |
 | `OPENROUTER_MODEL` | Only to use another model |
+| `GROQ_API_KEY` | Recommended: a free, fast AI service that is asked first. OpenRouter's free models allow 50 requests a day and are often busy |
 
 `DIRECT_URL` and the `SEED_` values are only for your computer: run `npm run db:deploy` there after an update with new tables.
 Actions may run for 200 seconds, because free models are slow. Do not add `WHATSAPP_SECRET` to Vercel.
@@ -129,7 +130,7 @@ TEST_DATABASE_URL=postgresql://user:pass@localhost:5432/crm_test npm test
   Boards and tasks are for the whole team, so no private client details belong there.
 - **Security**: the login of a linked phone is encrypted (AES-256-GCM) with `WHATSAPP_SECRET`, which is not in the database.
   Messages themselves are stored as text. The browser may only talk to the CRM itself, and no other site can embed it.
-- **AI**: names, phone numbers and emails are removed before a message goes to OpenRouter, and only providers that do not
+- **AI**: names, phone numbers and emails are removed before a message goes to Groq or OpenRouter, and on OpenRouter only providers that do not
   keep the data are used. Voice messages go to ElevenLabs as they are. The agent only knows published listings and the facts
   under AI assistant. It cannot send a price that is in no source, save a budget the client did not name, or book a viewing:
   it makes a task for the agent. Free models are slow (20 seconds to 2 minutes) and allow few messages a day; when none

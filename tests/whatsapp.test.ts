@@ -185,3 +185,14 @@ test("a phone with many chats and contacts is taken in with a few questions to t
   assert.deepEqual([...(await keys.readKeys(u.agent.id, ["lid-mapping:7", "lid-mapping:8", "lid-mapping:3999"])).values()].sort(), ["new", "value 3999"]);
   assert.ok(Date.now() - began < 5000);
 });
+test("clients from old chats get the name from the phone, and a name typed in the CRM stays", async () => {
+  await goLive("agent", "971500000001"); await run("agent", "setAutoAdd", { on: true });
+  const phone = "+971501112233", name = async () => (await db.client.findFirstOrThrow({ where: { phone } })).name, call = (n: string, own: boolean, p = phone) => inbox.saveNames(u.agent.id, [{ phone: p, name: n, own }]);
+  await inbox.saveHistory(u.agent.id, [{ phone, name: "", messages: [{ waId: "a", fromMe: false, body: "Hi", at: new Date() }] }]);
+  assert.equal(await name(), phone); assert.equal(await inbox.hasUnnamed(u.agent.id), true);
+  await call("osama_89", false); assert.equal(await name(), "osama_89");
+  await call("Osama", true); await call("other", false); assert.equal(await name(), "Osama");
+  await db.client.updateMany({ data: { name: "Mr Osama", createdAt: new Date(Date.now() - 86_400_000) } });
+  assert.equal(await call("Osama", true), 0); assert.equal(await call("Stranger", true, "+971501119999"), 0);
+  assert.deepEqual([await name(), await db.client.count(), await inbox.hasUnnamed(u.agent.id)], ["Mr Osama", 1, false]);
+});

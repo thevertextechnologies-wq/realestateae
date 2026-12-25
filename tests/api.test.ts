@@ -342,3 +342,22 @@ test("odd input is refused for every action", async () => {
     await run("owner", name, bad as object).then(() => assert.ok(["disconnectWhatsApp", "setMyAi", "hideSender"].includes(name), name), (e: Error) => assert.ok(["ZodError", "Error"].includes(e.name) && !/prisma/i.test(e.message), `${name}: ${e.name} ${e.message}`));
   await assert.rejects(run("owner", "constructor", {}), /Not found/);
 });
+test("Groq is asked first with its own key, and an outage does not silence the AI for good", async () => {
+  const chatId = await chatFor("AUTO"), asked: string[] = [];
+  let up = true;
+  process.env.GROQ_API_KEY = "groq-key";
+  globalThis.fetch = (async (url: string, init: { body: string; headers: Record<string, string> }) => {
+    asked.push(`${new URL(url).host} ${JSON.parse(init.body).model} ${init.headers.authorization}`);
+    return up ? Response.json({ choices: [{ message: { content: "Hello from Groq" } }] }) : Response.json({ error: { message: "bad key" } }, { status: 401 });
+  }) as unknown as typeof fetch;
+  await write(chatId, "Hi");
+  assert.deepEqual(asked, ["api.groq.com openai/gpt-oss-120b Bearer groq-key"]);
+  delete process.env.GROQ_API_KEY; up = false;
+  await write(chatId, "Are you there?");
+  assert.match((await state("agent")).chats[0].handover!, /account does not work/);
+  up = true;
+  await write(chatId, "Hello?");
+  const { chat, messages } = await s.loadMessages(u.agent, chatId);
+  assert.deepEqual([chat.handover, messages.at(-1)!.author], [null, "AI"]);
+  assert.match(asked.at(-1)!, /^openrouter\.ai/);
+});
