@@ -14,11 +14,14 @@ export function toResponse(error: unknown): Response {
 }
 
 const MAX_BODY = 64 * 1024;
-export async function readJson(req: Request): Promise<unknown> {
-  // Browsers always send Origin with a POST: another website cannot use someone's cookie here.
+/** Browsers always send Origin with a POST: another website cannot use someone's cookie here. */
+export function checkOrigin(req: Request) {
   const origin = req.headers.get("origin");
   const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
   if (!origin || !URL.canParse(origin) || new URL(origin).host !== host) refuse("Request origin is not allowed", 403);
+}
+export async function readJson(req: Request): Promise<unknown> {
+  checkOrigin(req);
   const text = await req.text();
   if (text.length > MAX_BODY) refuse("That request is too large", 413);
   // PostgreSQL cannot store the zero character.

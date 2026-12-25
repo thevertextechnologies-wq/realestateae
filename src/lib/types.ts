@@ -21,7 +21,7 @@ export type User = {
   active: boolean;
   whatsapp: WhatsAppConnection;
   aiMode: AiMode;
-  /** After a missed WhatsApp call, the client gets a link to talk to the AI in the browser. */
+  /** The AI answers missed WhatsApp calls and voice messages with its voice. */
   aiCalls: boolean;
 };
 
@@ -125,7 +125,7 @@ export type Priority = "LOW" | "MEDIUM" | "HIGH";
 export type Task = { id: string; title: string; details: string; status: TaskStatus; priority: Priority; dueOn: string | null; assigneeId: string; createdAt: number };
 
 export type MessageAuthor = "CLIENT" | "PERSON" | "AI" | "SYSTEM";
-export type Message = { id: string; author: MessageAuthor; body: string; at: number };
+export type Message = { id: string; author: MessageAuthor; body: string; at: number; /** There is a sound to play. */ voice: boolean };
 export type Chat = {
   id: string;
   /** Whose WhatsApp number this conversation is on. */
@@ -142,7 +142,7 @@ export type Chat = {
 };
 
 export type CallOutcome = "ANSWERED" | "MISSED";
-/** WEB: the client opened the AI call link. */
+/** WEB is not used at the moment. */
 export type CallChannel = "PHONE" | "WHATSAPP" | "WEB";
 export type Call = {
   id: string;
@@ -172,7 +172,6 @@ export type Assistant = {
   mayBookViewings: boolean;
   maySendListings: boolean;
   voice: string;
-  recordCalls: boolean;
   knowledge: { id: string; question: string; answer: string }[];
 };
 
@@ -184,6 +183,8 @@ export type Database = {
   assistant: Assistant;
   /** An AI key is set on the server. */
   aiReady: boolean;
+  /** A voice key is set on the server. */
+  voiceReady: boolean;
   users: User[];
   clients: Client[];
   leads: Lead[];
@@ -197,3 +198,9 @@ export type Database = {
   /** Company totals for the reports, without any contents. */
   stats: { sentByAi: number; sentByPeople: number; missedCalls: Record<string, number> };
 };
+
+export type AiRunStatus = "RUNNING" | "ANSWERED" | "DRAFTED" | "HANDED_OVER" | "SKIPPED" | "FAILED";
+export type AiRun = { id: string; kind: "TEXT" | "VOICE"; status: AiRunStatus; client: string; /** Whose number. */ person: string; chatId: string; question: string; reply: string; reason: string; model: string; modelCalls: number; toolCalls: number; tokensIn: number; tokensOut: number; ms: number; at: number };
+export type AiStep = { id: string; type: "MODEL" | "TOOL" | "RULE" | "HEARING" | "SPEECH"; name: string; input: unknown; output: unknown; ok: boolean; ms: number; tokensIn: number; tokensOut: number; at: number };
+export type AiRunDetails = AiRun & { steps: AiStep[] };
+export type AiLog = { runs: AiRun[]; more: boolean; day: { total: number; answered: number; handedOver: number; failed: number; modelCalls: number; averageMs: number } };

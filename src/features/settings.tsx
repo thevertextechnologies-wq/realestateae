@@ -28,7 +28,7 @@ export function SettingsView() {
           <p className="mb-2 text-sm font-medium">Replies on my number</p>
           <Segmented label="AI replies" options={Object.entries(aiModeLabels) as [AiMode, string][]} value={me.aiMode} onChange={(aiMode) => attempt(() => actions.setMyAi({ aiMode }), "Saved")} />
           <p className="mb-3 mt-2 text-sm text-muted">{aiModeHelp[me.aiMode]} You can choose differently inside each chat.</p>
-          <Checkbox checked={me.aiCalls} onChange={(e) => attempt(() => actions.setMyAi({ aiCalls: e.target.checked }), "Saved")} label="When I miss a WhatsApp call, send the client a link to talk to the AI" />
+          <Checkbox checked={me.aiCalls} onChange={(e) => attempt(() => actions.setMyAi({ aiCalls: e.target.checked }), "Saved")} label="The AI answers my missed WhatsApp calls and voice messages with its voice" />
         </Card>
         {me.role === "OWNER" && <Card title="Company" section="/listings" className="lg:col-span-2">
           <Form submitLabel="Save company" onSubmit={async (v) => { await actions.saveCompany({ name: v.name, orn: v.orn, trn: v.trn, phone: v.phone, address: v.address, permitWarningDays: Number(v.permitWarningDays), defaultCommission: Number(v.defaultCommission), defaultAgentShare: Number(v.defaultAgentShare) }); toast("Company saved"); }}>

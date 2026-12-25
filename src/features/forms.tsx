@@ -31,7 +31,7 @@ export function ClientModal({ client, onClose }: Close & { client?: Client }) {
           <Field label="Email"><Input name="email" type="email" maxLength={150} defaultValue={client?.email} /></Field>
           <Field label="Type"><Select name="kind" defaultValue={client?.kind}><Options of={clientKinds} /></Select></Field>
           <Field label="Nationality"><Input name="nationality" maxLength={60} defaultValue={client?.nationality} /></Field>
-          <Field label="Language"><Select name="language" defaultValue={client?.language}>{languages.map((l) => <option key={l}>{l}</option>)}</Select></Field>
+          <Field label="Language"><Select name="language" defaultValue={client?.language ?? "English"}>{languages.map((l) => <option key={l}>{l}</option>)}</Select></Field>
           <AgentSelect value={client?.agentId} />
         </div>
         <Field label="Notes" hint="Only the team sees this"><Textarea name="notes" maxLength={2000} defaultValue={client?.notes} /></Field>

@@ -5,7 +5,7 @@ import { readJson, toResponse } from "@/server/errors";
 import { loadState } from "@/server/state";
 
 // The AI may need most of this after the answer is already sent.
-export const maxDuration = 180;
+export const maxDuration = 200;
 
 export async function POST(req: Request, { params }: RouteContext<"/api/actions/[name]">) {
   try {

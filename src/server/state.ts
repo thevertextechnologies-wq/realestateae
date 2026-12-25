@@ -13,8 +13,9 @@ const publicUser = (u: User): PublicUser => ({
   id: u.id, name: u.name, email: u.email, phone: u.phone, role: u.role, jobTitle: u.jobTitle, brn: u.brn, brnExpiry: dateOnly(u.brnExpiry) ?? "", active: u.active,
   whatsapp: { status: u.whatsappNumber ? "CONNECTED" : "DISCONNECTED", number: u.whatsappNumber ?? "", connectedAt: u.whatsappConnectedAt?.getTime() ?? null }, aiMode: u.aiMode, aiCalls: u.aiCalls,
 });
-const toChat = (c: ChatRow, last?: MessageRow): Chat => ({ id: c.id, userId: c.userId, clientId: c.clientId, aiMode: c.aiMode, handover: c.handover, draft: c.draft, unread: c.unread, clientWrote: c.clientWrote, last: last ? toMessage(last) : null });
-const toMessage = (m: MessageRow): Message => ({ id: m.id, author: m.author, body: m.body, at: m.at.getTime() });
+const toChat = (c: ChatRow, last?: MessageRow & { voice: object | null }): Chat => ({ id: c.id, userId: c.userId, clientId: c.clientId, aiMode: c.aiMode, handover: c.handover, draft: c.draft, unread: c.unread, clientWrote: c.clientWrote, last: last ? toMessage(last) : null });
+const sound = { voice: { select: { messageId: true } } } as const;
+const toMessage = (m: MessageRow & { voice: object | null }): Message => ({ voice: !!m.voice, id: m.id, author: m.author, body: m.body, at: m.at.getTime() });
 
 export async function loadState(me: User): Promise<Database> {
   const { companyId } = me;
@@ -32,7 +33,7 @@ export async function loadState(me: User): Promise<Database> {
     may("/viewings") ? db.viewing.findMany({ where: mine, orderBy: { startsAt: "asc" } }) : [],
     may("/deals") ? db.deal.findMany({ where: mine, orderBy: newest, include: { instalments: { orderBy: { dueOn: "asc" } } } }) : [],
     db.task.findMany({ where: { companyId }, orderBy: newest }),
-    db.chat.findMany({ where: own, orderBy: { lastMessageAt: "desc" }, include: { messages: { orderBy: { at: "desc" }, take: 1 }, client: true } }),
+    db.chat.findMany({ where: own, orderBy: { lastMessageAt: "desc" }, include: { messages: { orderBy: { at: "desc" }, take: 1, include: sound }, client: true } }),
     db.call.findMany({ where: own, orderBy: { at: "desc" }, take: 500, include: { client: true } }),
     isManager(me) ? db.activity.findMany({ where: { companyId }, orderBy: { at: "desc" }, take: 30 }) : [],
     reports ? db.message.groupBy({ by: ["author"], where: { chat: { companyId } }, _count: true }) : [],
@@ -47,6 +48,7 @@ export async function loadState(me: User): Promise<Database> {
     company: { name: company.name, orn: company.orn, trn: company.trn, phone: company.phone, address: company.address, permitWarningDays: company.permitWarningDays, defaultCommission: company.defaultCommission, defaultAgentShare: company.defaultAgentShare },
     assistant: company.assistant as Assistant,
     aiReady: !!process.env.OPENROUTER_API_KEY,
+    voiceReady: !!process.env.ELEVENLABS_API_KEY,
     users: users.map(publicUser),
     clients: known.map((c) => {
       // The accountant needs names on deals, not the clients' private details.
@@ -68,6 +70,10 @@ export async function loadState(me: User): Promise<Database> {
 export async function loadMessages(me: User, chatId: string): Promise<{ chat: Chat; messages: Message[] }> {
   const chat = await db.chat.findFirst({ where: { id: chatId, companyId: me.companyId, ...(isManager(me) ? {} : { userId: me.id }) } });
   if (!chat) return refuse("This chat was not found", 404);
-  const rows = await db.message.findMany({ where: { chatId }, orderBy: { at: "desc" }, take: 200 });
+  const rows = await db.message.findMany({ where: { chatId }, orderBy: { at: "desc" }, take: 200, include: sound });
   return { chat: toChat(chat, rows[0]), messages: rows.reverse().map(toMessage) };
+}
+export async function loadVoice(me: User, messageId: string) {
+  const note = await db.voiceNote.findFirst({ where: { messageId, message: { chat: { companyId: me.companyId, ...(isManager(me) ? {} : { userId: me.id }) } } } });
+  return note ?? refuse("This voice message was not found", 404);
 }

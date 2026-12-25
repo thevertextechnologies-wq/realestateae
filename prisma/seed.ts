@@ -1,11 +1,12 @@
 /** Creates the company and its first owner. Safe to run again: it never changes an existing account. */
 import { hashPassword, passwordSchema } from "../src/server/auth";
 import { db } from "../src/server/db";
+import { languages } from "../src/lib/config";
 import type { Assistant } from "../src/lib/types";
 
 const assistant: Assistant = {
-  name: "Vera", greeting: "Hello {name}, I am the virtual assistant of {agent} at {company}.", languages: ["English", "Arabic", "Urdu"], hoursFrom: "09:00", hoursTo: "18:00", when: "ALWAYS",
-  handoverWords: "discount, best price, complaint, lawyer, refund, manager, human", mayBookViewings: true, maySendListings: true, voice: "Calm female", recordCalls: true,
+  name: "Vera", greeting: "Hello {name}, I am the virtual assistant of {agent} at {company}.", languages, hoursFrom: "09:00", hoursTo: "18:00", when: "ALWAYS",
+  handoverWords: "discount, best price, complaint, lawyer, refund, manager, human", mayBookViewings: true, maySendListings: true, voice: "Calm female",
   knowledge: [{ id: "dld", question: "What is the Dubai Land Department fee?", answer: "4% of the property price. The agent sends the full list of costs." }],
 };
 

@@ -21,7 +21,7 @@ const steps: Step[] = [
   { path: "/inbox", target: "new-chat", title: "WhatsApp 4: write to a client", text: "Start a chat with a client from the CRM. The first message needs the client's permission, which you tick in their profile. This protects your number from being blocked.", example: <><Client>Do you have a 2-bedroom in Marina?</Client><Ai>Yes, one at AED 2,450,000. Would you like to see it?</Ai></> },
   { path: "/inbox", title: "WhatsApp 5: when the AI calls you", text: "The AI stops for prices, complaints, or anything it does not know. It also stops when you reply yourself. Press \"Let AI continue\" to give the chat back.", example: <><Client>What is your best price?</Client><Note>AI stepped back: the client mentioned &quot;best price&quot;</Note></> },
   { path: "/inbox", title: "WhatsApp 6: try it safely", text: "Open a chat and press \"Test: client writes\" below it. You play the client and see what the AI answers." },
-  { path: "/calls", target: "calls", title: "WhatsApp 7: calls", text: "Calls are kept next to your chats: missed calls, calls you log yourself and, later, calls the AI takes, with a summary.", example: <><Note>Missed WhatsApp call</Note><Ai>Sorry, I missed your call. Talk to our AI assistant now: [link]</Ai></> },
+  { path: "/calls", target: "calls", title: "WhatsApp 7: calls", text: "Calls stay in WhatsApp too. When you miss one, the AI sends a voice message, listens to the client's voice message and answers with its voice. The conversation is kept here.", example: <><Note>Missed WhatsApp call</Note><Ai>🎤 Sorry, I missed your call. Send me a voice message and I will help you.</Ai></> },
   { path: "/leads", target: "nav-/leads", title: "Leads", text: "Someone who wants to buy or rent. Drag the card from New to Won, or change the stage on the card. Open a lead to see matching listings." },
   { path: "/clients", target: "nav-/clients", title: "Clients", text: "Every person once, with phone, language and notes. The CRM warns you when a number is already there." },
   { path: "/listings", target: "nav-/listings", title: "Listings", text: "Your properties. Without a valid Trakheesi permit a listing cannot be published, and you are warned before a permit ends." },
@@ -31,6 +31,7 @@ const steps: Step[] = [
   { path: "/team", target: "nav-/team", title: "Team", text: "Add people and give each a role. When someone leaves, their work moves to a colleague and their chats stay with the company." },
   { path: "/reports", target: "nav-/reports", title: "Reports", text: "Which source brings leads, how fast agents reply, and the commission earned." },
   { path: "/assistant", target: "nav-/assistant", title: "AI assistant", text: "Teach the AI here: its greeting, the facts it may use and the words that call a person. It only knows these facts and your published listings." },
+  { path: "/ai-log", target: "nav-/ai-log", title: "AI log", text: "See what the AI did for every message: which listings it looked up, what it answered, how long it took and why it called a person." },
   { path: "/settings", target: "profile", title: "That is the tour", text: "You can open it again from this menu at any time." },
 ];
 

@@ -27,6 +27,7 @@ export const access: Record<string, Role[]> = {
   "/team": MANAGERS,
   "/reports": [...MANAGERS, "ACCOUNTANT"],
   "/assistant": MANAGERS,
+  "/ai-log": ALL,
   "/settings": ALL,
 };
 export const canOpen = (role: Role, path: string) => access[`/${path.split("/")[1]}`]?.includes(role) ?? false;
@@ -68,5 +69,7 @@ export const VAT_PERCENT = 5;
 
 export const areas = ["Dubai Marina", "Downtown Dubai", "Business Bay", "Palm Jumeirah", "Jumeirah Village Circle", "Dubai Hills Estate", "Arabian Ranches", "Dubai Creek Harbour", "Jumeirah Lake Towers", "DIFC"];
 export const propertyTypes = ["Apartment", "Villa", "Townhouse", "Penthouse", "Office"];
-export const languages = ["English", "Arabic", "Urdu", "Hindi", "Russian", "French"];
-export const channelLabels: Record<CallChannel, string> = { PHONE: "Phone", WHATSAPP: "WhatsApp", WEB: "AI call link" };
+/** What people in Dubai speak, with the code the voice service uses. */
+export const languageCodes: Record<string, string> = { Arabic: "ara", English: "eng", Urdu: "urd", Hindi: "hin", Russian: "rus", Chinese: "zho", French: "fra", Filipino: "fil", Persian: "fas", Malayalam: "mal", Tamil: "tam", Bengali: "ben", Punjabi: "pan", Pashto: "pus" };
+export const languages = Object.keys(languageCodes);
+export const channelLabels: Record<CallChannel, string> = { PHONE: "Phone", WHATSAPP: "WhatsApp", WEB: "Browser" };

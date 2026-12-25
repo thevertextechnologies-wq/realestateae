@@ -6,7 +6,7 @@ import { fromDubai, isoDay, time } from "@/lib/format";
 import { permitState } from "@/lib/permit";
 import { cleanPhone } from "@/lib/phone";
 import type { Assistant, DealDocument } from "@/lib/types";
-import { decide } from "./ai";
+import { answerClient, missedCall, receive, speakMessage } from "./answer";
 import { hashPassword, passwordSchema } from "./auth";
 import { db, type Tx } from "./db";
 import { refuse } from "./errors";
@@ -79,31 +79,9 @@ async function saveClient(v: z.output<typeof clientInput>, ctx: Context, old?: C
 }
 
 const assistantInput = z.object({
-  name: required("a name", 40), greeting: required("a greeting", 400), languages: z.array(z.string().max(30)).min(1, "Choose at least one language").max(10), hoursFrom: clock, hoursTo: clock, when: z.enum(["ALWAYS", "AFTER_HOURS"]), handoverWords: text(500),
-  mayBookViewings: z.boolean(), maySendListings: z.boolean(), voice: text(40), recordCalls: z.boolean(), knowledge: z.array(z.object({ id: z.string().max(40), question: required("the question", 200), answer: required("the answer", 1000) })).max(50, "Use at most 50 facts"),
+  name: required("a name", 40), greeting: required("a greeting", 400), languages: z.array(z.string().max(30)).min(1, "Choose at least one language").max(20), hoursFrom: clock, hoursTo: clock, when: z.enum(["ALWAYS", "AFTER_HOURS"]), handoverWords: text(500),
+  mayBookViewings: z.boolean(), maySendListings: z.boolean(), voice: text(40), knowledge: z.array(z.object({ id: z.string().max(40), question: required("the question", 200), answer: required("the answer", 1000) })).max(50, "Use at most 50 facts"),
 }) satisfies z.ZodType<Assistant>;
-
-/** The AI answers after the message is saved, so nobody waits for it. The WhatsApp server will call this too. */
-export async function answerClient(chatId: string, messageId: string) {
-  const start = await db.chat.findUnique({ where: { id: chatId }, include: { user: true, company: true } });
-  if (!start || start.handover || (start.aiMode ?? start.user.aiMode) === "OFF") return;
-  const result = await decide(chatId);
-  await db.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT "id" FROM "Company" WHERE "id" = ${start.companyId} FOR UPDATE`;
-    const chat = await tx.chat.findUniqueOrThrow({ where: { id: chatId }, include: { user: true, company: true, messages: { orderBy: { at: "desc" }, take: 1 } } });
-    const mode = chat.aiMode ?? chat.user.aiMode;
-    // Someone replied, wrote again, disconnected or switched the AI off while it was thinking.
-    if (chat.handover || mode === "OFF" || !chat.user.whatsappNumber || chat.messages[0]?.id !== messageId) return;
-    const a = chat.company.assistant as Assistant;
-    const now = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Dubai", hour: "2-digit", minute: "2-digit" }).format(Date.now());
-    const working = a.hoursFrom <= a.hoursTo ? now >= a.hoursFrom && now < a.hoursTo : now >= a.hoursFrom || now < a.hoursTo;
-    const alone = mode === "AUTO" && !(a.when === "AFTER_HOURS" && working);
-    const at = new Date();
-    if (result.reply && alone) await tx.message.create({ data: { chatId, author: "AI", body: result.reply, at } });
-    if (result.handover) await tx.message.create({ data: { chatId, author: "SYSTEM", body: `AI stepped back: ${result.handover}`, at: new Date(at.getTime() + 1) } });
-    await tx.chat.update({ where: { id: chatId }, data: { lastMessageAt: at, handover: result.handover, draft: result.reply && !alone ? result.reply : null } });
-  });
-}
 
 const chatId = z.object({ chatId: id });
 export const actions = {
@@ -359,20 +337,14 @@ export const actions = {
   testClientMessage: action(chatId.extend({ body: required("a message", 1000) }), async (v, ctx) => {
     const chat = await one.ownChat(ctx, v.chatId);
     if (!ctx.me.whatsappNumber) refuse("Turn on WhatsApp first");
-    const at = new Date();
-    const message = await ctx.tx.message.create({ data: { chatId: chat.id, author: "CLIENT", body: v.body, at } });
-    await ctx.tx.chat.update({ where: { id: chat.id }, data: { clientWrote: true, lastMessageAt: at, draft: null, unread: { increment: 1 } } });
-    ctx.later(() => answerClient(chat.id, message.id));
+    const messageId = await receive(ctx.tx, chat.id, v.body);
+    ctx.later(() => answerClient(chat.id, messageId));
   }),
   testMissedCall: action(chatId, async (v, ctx) => {
-    const { tx, me } = ctx;
     const chat = await one.ownChat(ctx, v.chatId);
-    if (!me.whatsappNumber) refuse("Turn on WhatsApp first");
-    const at = new Date();
-    await tx.call.create({ data: { companyId: me.companyId, clientId: chat.clientId, userId: me.id, direction: "IN", channel: "WHATSAPP", outcome: "MISSED", at } });
-    await tx.message.create({ data: { chatId: chat.id, author: "SYSTEM", body: "Missed WhatsApp call", at } });
-    if (me.aiCalls) await tx.message.create({ data: { chatId: chat.id, author: "AI", body: `Sorry, ${me.name.split(" ")[0]} missed your call. You can talk to our AI assistant right now, in your browser: [AI call link]`, at: new Date(at.getTime() + 1) } });
-    await tx.chat.update({ where: { id: chat.id }, data: { lastMessageAt: at, clientWrote: true, unread: { increment: 1 } } });
+    if (!ctx.me.whatsappNumber) refuse("Turn on WhatsApp first");
+    const said = await missedCall(ctx.tx, { ...chat, user: ctx.me, company: ctx.company });
+    if (said) ctx.later(() => speakMessage(said));
   }),
 
   // ---------- Calls ----------

@@ -2,13 +2,14 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, Bot, Check, FlaskConical, MessageCircle, PhoneMissed, Plus, Send } from "lucide-react";
+import { ArrowLeft, Bot, Check, FlaskConical, MessageCircle, PhoneMissed, Plus, ScrollText, Send } from "lucide-react";
 import { aiModeHelp, aiModeLabels, canOpen, clientKinds, isManager, stageLabels } from "@/lib/config";
 import { ago, callLength, cn, dateTime, shortMoney } from "@/lib/format";
 import { actions, effectiveAiMode, useMessages, useNow, useVisible } from "@/lib/store";
 import type { AiMode, Chat } from "@/lib/types";
 import { Alert, attempt, Avatar, Badge, Button, buttonClass, Empty, Fact, Field, Form, Modal, PageHeader, SearchBox, Select, Textarea, TextButton, type Tone } from "@/components/ui";
 import { WhatsAppTabs } from "@/components/whatsapp-tabs";
+import { Recorder } from "@/components/recorder";
 import { LeadModal } from "./forms";
 import { stageTones } from "./leads";
 
@@ -77,7 +78,7 @@ export function InboxView() {
 }
 
 function Thread({ chat }: { chat: Chat }) {
-  const { everyone, users, leads, calls, me } = useVisible();
+  const { everyone, users, leads, calls, me, voiceReady } = useVisible();
   const { messages, error } = useMessages(chat);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
@@ -123,7 +124,8 @@ function Thread({ chat }: { chat: Chat }) {
               <li key={m.id} className={cn("flex", m.author !== "CLIENT" && "justify-end")}>
                 <div className={cn("max-w-[80%] rounded-3xl px-4 py-2.5 text-sm", m.author === "CLIENT" ? "border border-navy/8 bg-silk" : m.author === "AI" ? "bg-sky-soft" : "bg-navy text-silk")}>
                   {m.author === "AI" && <span className="mb-0.5 flex items-center gap-1 text-xs font-semibold text-sky-dark"><Bot size={13} aria-hidden /> AI</span>}
-                  <span className="whitespace-pre-wrap break-words">{m.body}</span>
+                  {m.voice && <audio controls preload="none" src={`/api/voice/${m.id}`} aria-label="Voice message" className="mb-1.5 h-9 w-56 max-w-full" />}
+                  <span dir="auto" className="block whitespace-pre-wrap break-words">{m.body}</span>
                   <span className={cn("mt-0.5 block text-end text-xs", m.author === "PERSON" ? "text-silk/70" : "text-muted")}>{dateTime(m.at)}</span>
                 </div>
               </li>
@@ -135,7 +137,7 @@ function Thread({ chat }: { chat: Chat }) {
           {!mine ? <Alert tone="blue">You are reading {owner.name}&apos;s inbox. Only {owner.name} can reply from this number.</Alert> : <>
             {chat.handover && mode !== "OFF" && <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-gold-soft px-4 py-2 text-sm text-gold-dark"><span>AI is paused: {chat.handover}</span><TextButton onClick={() => attempt(() => actions.giveBackToAi(chat.id))}>Let AI continue</TextButton></div>}
             {chat.draft && (
-              <div className="rounded-2xl bg-sky-soft p-3 text-sm"><p className="mb-1 text-xs font-semibold text-sky-dark">AI suggests</p><p>{chat.draft}</p>
+              <div className="rounded-2xl bg-sky-soft p-3 text-sm"><p className="mb-1 text-xs font-semibold text-sky-dark">AI suggests</p><p dir="auto">{chat.draft}</p>
                 <div className="mt-2 flex flex-wrap gap-2"><Button variant="dark" onClick={() => send(chat.draft!)}><Check size={15} /> Send</Button><Button onClick={() => { setText(chat.draft!); void attempt(() => actions.dropDraft(chat.id)); }}>Edit</Button><Button onClick={() => attempt(() => actions.dropDraft(chat.id))}>Dismiss</Button></div>
               </div>
             )}
@@ -143,11 +145,11 @@ function Thread({ chat }: { chat: Chat }) {
               : !allowed ? <Alert tone="gold">This client has not agreed to WhatsApp messages and has never written to you. Ask them first, then tick the permission in their profile.</Alert>
               : (
                 <form onSubmit={async (e) => { e.preventDefault(); if (sending || !text.trim()) return; setSending(true); if (await send(text)) setText(""); setSending(false); }} className="flex items-end gap-2">
-                  <textarea aria-label={`Message ${client.name}`} placeholder="Write a message" rows={1} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} className="field-sizing-content max-h-36 min-h-11 flex-1 resize-none rounded-3xl border border-navy/20 bg-silk px-4 py-2.5 text-sm outline-none focus:border-gold" />
+                  <textarea dir="auto" aria-label={`Message ${client.name}`} placeholder="Write a message" rows={1} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} className="field-sizing-content max-h-36 min-h-11 flex-1 resize-none rounded-3xl border border-navy/20 bg-silk px-4 py-2.5 text-sm outline-none focus:border-gold" />
                   <Button type="submit" variant="primary" aria-label="Send" disabled={sending || !text.trim()} className="size-11 p-0!"><Send size={17} /></Button>
                 </form>
               )}
-            <div className="flex flex-wrap gap-x-4"><TextButton onClick={() => setDemo(true)} className="text-muted!"><FlaskConical size={14} className="me-1 inline" />Test: client writes</TextButton><TextButton onClick={() => attempt(() => actions.testMissedCall(chat.id))} className="text-muted!"><PhoneMissed size={14} className="me-1 inline" />Test: missed call</TextButton></div>
+            <div className="flex flex-wrap gap-x-4"><TextButton onClick={() => setDemo(true)} className="text-muted!"><FlaskConical size={14} className="me-1 inline" />Test: client writes</TextButton><TextButton onClick={() => attempt(() => actions.testMissedCall(chat.id))} className="text-muted!"><PhoneMissed size={14} className="me-1 inline" />Test: missed call</TextButton><Link href="/ai-log" className="min-h-8 text-sm font-semibold text-muted hover:underline"><ScrollText size={14} className="me-1 inline" />AI log</Link></div>
           </>}
         </div>
       </section>
@@ -163,7 +165,8 @@ function Thread({ chat }: { chat: Chat }) {
       {demo && (
         <Modal title={`Write as ${client.name}`} onClose={() => setDemo(false)}>
           <Form submitLabel="Receive message" onCancel={() => setDemo(false)} onSubmit={async (v) => { await actions.testClientMessage(chat.id, v.body); setDemo(false); }}>
-            <p className="text-sm text-muted">Try the AI without a real phone. It answers from your published listings and the facts under AI assistant, usually within a minute.</p>
+            <p className="text-sm text-muted">Try the AI without a real phone. It answers from your published listings and the facts under AI assistant, usually within one or two minutes.</p>
+            {voiceReady && <><Recorder onDone={async (sound) => { await actions.testClientVoice(chat.id, sound); setDemo(false); }} /><p className="text-sm text-muted">or write:</p></>}
             <Field label="Message"><Textarea name="body" required maxLength={1000} placeholder="Hi, what do you have in Dubai Marina?" /></Field>
           </Form>
         </Modal>

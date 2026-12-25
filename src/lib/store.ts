@@ -16,7 +16,7 @@ export const openFresh = (path: string) => window.location.assign(path);
 export async function request<T>(path: string, body?: unknown): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`/api/${path}`, body === undefined ? { cache: "no-store" } : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    res = await fetch(`/api/${path}`, body === undefined ? { cache: "no-store" } : { method: "POST", headers: { "content-type": body instanceof Blob ? body.type : "application/json" }, body: body instanceof Blob ? body : JSON.stringify(body) });
   } catch { throw new Error("No connection. Check your internet and try again."); }
   const data = (await res.json().catch(() => null)) as (T & { error?: string; code?: string }) | null;
   if (res.ok && data) return data;
@@ -156,6 +156,7 @@ export const actions = {
   giveBackToAi: (chatId: string) => call("giveBackToAi", { chatId }),
   dropDraft: (chatId: string) => call("dropDraft", { chatId }, (d) => ({ ...d, chats: patch(d.chats, chatId, { draft: null }) })),
   testClientMessage: (chatId: string, body: string) => call("testClientMessage", { chatId, body }),
+  testClientVoice: async (chatId: string, sound: Blob) => { await request(`chats/${chatId}/voice`, sound); await refresh(); },
   testMissedCall: (chatId: string) => call("testMissedCall", { chatId }),
   logCall: (input: Pick<Call, "clientId" | "direction" | "channel" | "outcome" | "summary"> & { minutes: number }) => call("logCall", input),
   saveCompany: (input: Company) => call("saveCompany", input),
