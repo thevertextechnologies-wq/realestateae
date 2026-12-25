@@ -66,6 +66,14 @@ time. When it is off, nothing arrives and nothing is sent; what clients wrote me
 This also holds for the CRM on Vercel: the QR code always comes from this server, so it only shows while the server runs. What
 happened is in `whatsapp-server.log`, without names, numbers or messages.
 
+So that nobody has to start it:
+
+- **On the office computer**: double-click `autostart-whatsapp.cmd` once. It then starts with Windows. The computer must stay on.
+- **In the cloud**: Railway, Render or a VPS can run the `Dockerfile` from this repository day and night, without a port. Set the
+  four values above there; `WHATSAPP_SECRET` must be the same everywhere. Vercel cannot do this: its functions end after a while.
+
+A second server waits until the first one stops, so moving from one to the other needs no care.
+
 It asks the database for work every 2 seconds, so a free Neon database does not get to sleep. Check its monthly hours before
 you leave the server on day and night.
 

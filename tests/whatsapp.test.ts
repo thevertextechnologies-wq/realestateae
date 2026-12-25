@@ -157,13 +157,13 @@ test("what a WhatsApp message becomes", async () => {
 test("old chats come in when the phone is linked, and the AI stays careful there", async () => {
   const day = 86_400_000, line = (n: number, fromMe: boolean, body: string) => ({ waId: `H${n}`, fromMe, body, at: new Date(Date.now() - n * day) });
   const old = { phone: "+971501112233", name: "Sara", messages: [line(1, true, "Yes"), line(2, false, "Is it free?")] };
-  assert.equal(await inbox.saveHistory(u.agent.id, old), false); // not linked
+  assert.equal(await inbox.saveHistory(u.agent.id, [old]), 0); // not linked
   await goLive("agent", "971500000001"); await run("agent", "setMyAi", { aiMode: "AUTO" });
   // Only clients: a stranger is a name to add, and nothing they wrote is kept.
-  assert.equal(await inbox.saveHistory(u.agent.id, old), false);
+  assert.equal(await inbox.saveHistory(u.agent.id, [old]), 0);
   assert.deepEqual([(await see("agent")).senders.map((x) => x.name), await db.message.count(), await db.client.count()], [["Sara"], 0, 0]);
   await run("agent", "setAutoAdd", { on: true });
-  assert.equal(await inbox.saveHistory(u.agent.id, old), true); assert.equal(await inbox.saveHistory(u.agent.id, old), true);
+  assert.equal(await inbox.saveHistory(u.agent.id, [old]), 1); assert.equal(await inbox.saveHistory(u.agent.id, [old]), 1);
   const [chat] = await db.chat.findMany({ include: { messages: { orderBy: { at: "asc" } }, client: true } });
   assert.deepEqual(chat.messages.map((m) => [m.author, m.body]), [["CLIENT", "Is it free?"], ["PERSON", "Yes"]]);
   assert.deepEqual([chat.client.name, chat.aiMode, chat.clientWrote, chat.unread, chat.client.optIn], ["Sara", "SUGGEST", true, 0, false]);
@@ -171,6 +171,17 @@ test("old chats come in when the phone is linked, and the AI stays careful there
   assert.equal((await see("agent2")).chats.length, 0); assert.equal((await see("owner")).chats.length, 0);
   // A client from the CRM keeps the user's own AI setting.
   await run("agent", "setAutoAdd", { on: false }); await addClient("agent", "+971501112244");
-  assert.equal(await inbox.saveHistory(u.agent.id, { ...old, phone: "+971501112244" }), true);
+  assert.equal(await inbox.saveHistory(u.agent.id, [{ ...old, phone: "+971501112244" }]), 1);
   assert.equal((await db.chat.findFirstOrThrow({ where: { client: { phone: "+971501112244" } } })).aiMode, null);
+});
+test("a phone with many chats and contacts is taken in with a few questions to the far database", async () => {
+  await goLive("agent", "971500000001"); await run("agent", "setAutoAdd", { on: true });
+  const many = Array.from({ length: 200 }, (_, i) => ({ phone: `+9715011${String(i).padStart(5, "0")}`, name: `P${i}`, messages: Array.from({ length: 60 }, (_, j) => ({ waId: `M${i}-${j}`, fromMe: j % 2 === 0, body: "Hello there", at: new Date(Date.now() - (i + 1) * 3_600_000 - j * 1000) })) }));
+  assert.equal(await inbox.saveHistory(u.agent.id, many), 200);
+  assert.deepEqual([await db.client.count(), await db.chat.count(), await db.message.count()], [200, 200, 200 * 50]);
+  assert.equal((await db.message.findFirstOrThrow({ where: { waId: "M3-0" }, include: { chat: { include: { client: true } } } })).chat.client.name, "P3");
+  const logins = Object.fromEntries(Array.from({ length: 4000 }, (_, i) => [`lid-mapping:${i}`, `value ${i}`])), began = Date.now();
+  await keys.writeKeys(u.agent.id, logins); await keys.writeKeys(u.agent.id, { ...logins, "lid-mapping:7": "new", "lid-mapping:8": null });
+  assert.deepEqual([...(await keys.readKeys(u.agent.id, ["lid-mapping:7", "lid-mapping:8", "lid-mapping:3999"])).values()].sort(), ["new", "value 3999"]);
+  assert.ok(Date.now() - began < 5000);
 });

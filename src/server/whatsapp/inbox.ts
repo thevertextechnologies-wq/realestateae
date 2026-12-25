@@ -54,25 +54,36 @@ export async function saveArrived(userId: string, m: Arrived): Promise<{ chatId:
 /** How far back old chats are brought in when a phone is linked. */
 export const HISTORY = { days: 90, chats: 200, messages: 50 };
 export type OldChat = { phone: string; name: string; messages: { waId: string; fromMe: boolean; body: string; at: Date }[] };
-/** One chat from before the phone was linked. Nobody answers these messages; a stranger's are not kept. */
-export async function saveHistory(userId: string, old: OldChat) {
-  const phone = cleanPhone(old.phone), messages = [...old.messages].sort((a, b) => a.at.getTime() - b.at.getTime()).slice(-HISTORY.messages), last = messages.at(-1);
-  if (!phone || !last) return false;
+/**
+ * The chats from before the phone was linked, all at once: the database is far away. Nobody answers these messages,
+ * and a stranger's are not kept. Returns how many chats were saved.
+ */
+export async function saveHistory(userId: string, chats: OldChat[]) {
+  const byPhone = new Map<string, OldChat>();
+  for (const c of chats) {
+    const phone = cleanPhone(c.phone);
+    if (phone && c.messages.length) byPhone.set(phone, { phone, name: c.name.trim().slice(0, 100) || (byPhone.get(phone)?.name ?? ""), messages: [...(byPhone.get(phone)?.messages ?? []), ...c.messages] });
+  }
+  const old = [...byPhone.values()].map((c) => ({ ...c, messages: c.messages.sort((a, b) => a.at.getTime() - b.at.getTime()).slice(-HISTORY.messages) }));
+  const wrote = (c: OldChat) => c.messages.some((m) => !m.fromMe), last = (c: OldChat) => c.messages.at(-1)!.at;
+  if (!old.length) return 0;
   return inCompany(userId, async (tx) => {
-    const me = await tx.user.findUniqueOrThrow({ where: { id: userId } }), label = old.name.trim().slice(0, 100);
-    if (!me.whatsappLive || phone === me.whatsappNumber) return false;
-    const known = await tx.client.findUnique({ where: { companyId_phone: { companyId: me.companyId, phone } } }), wrote = messages.some((m) => !m.fromMe);
-    if (!known && !(me.whatsappAutoAdd && canOpen(me.role, "/clients"))) {
-      if (wrote) await tx.unknownSender.upsert({ where: { userId_phone: { userId, phone } }, create: { userId, phone, name: label, at: last.at }, update: label ? { name: label } : {} });
-      return false;
-    }
-    const client = known ?? await tx.client.create({ data: { companyId: me.companyId, agentId: me.id, name: label.length > 1 ? label : phone, phone, kind: "BUYER", notes: "Added by itself: an old WhatsApp chat" } });
-    const chat = await chatOf(tx, me, client.id);
-    await tx.message.createMany({ data: messages.map((m) => ({ chatId: chat.id, waId: m.waId, author: m.fromMe ? "PERSON" as const : "CLIENT" as const, body: m.body, at: m.at, delivery: m.fromMe ? "SENT" as const : null })), skipDuplicates: true });
-    const newest = await tx.message.findFirst({ where: { chatId: chat.id }, orderBy: { at: "desc" } });
+    const me = await tx.user.findUniqueOrThrow({ where: { id: userId } }), { companyId } = me, all = me.whatsappAutoAdd && canOpen(me.role, "/clients");
+    if (!me.whatsappLive) return 0;
+    const mine = old.filter((c) => c.phone !== me.whatsappNumber), phones = mine.map((c) => c.phone);
+    const known = new Set((await tx.client.findMany({ where: { companyId, phone: { in: phones } }, select: { phone: true } })).map((c) => c.phone)), strangers = mine.filter((c) => !known.has(c.phone));
+    if (all) await tx.client.createMany({ data: strangers.map((c) => ({ companyId, agentId: me.id, name: c.name.length > 1 ? c.name : c.phone, phone: c.phone, kind: "BUYER" as const, notes: "Added by itself: an old WhatsApp chat" })), skipDuplicates: true });
+    else await tx.unknownSender.createMany({ data: strangers.filter(wrote).map((c) => ({ userId, phone: c.phone, name: c.name, at: last(c) })), skipDuplicates: true });
+    const clients = new Map((await tx.client.findMany({ where: { companyId, phone: { in: phones } }, select: { id: true, phone: true } })).map((c) => [c.phone, c.id])), kept = mine.filter((c) => clients.has(c.phone));
+    if (!kept.length) return 0;
     // Old chats may be private ones, so the AI does not answer there by itself until the user wants it.
-    await tx.chat.update({ where: { id: chat.id }, data: { lastMessageAt: newest!.at, ...(wrote ? { clientWrote: true } : {}), ...(known ? {} : { aiMode: me.aiMode === "OFF" ? "OFF" as const : "SUGGEST" as const }) } });
-    return true;
+    await tx.chat.createMany({ data: kept.map((c) => ({ companyId, userId, clientId: clients.get(c.phone)!, lastMessageAt: last(c), ...(known.has(c.phone) ? {} : { aiMode: me.aiMode === "OFF" ? "OFF" as const : "SUGGEST" as const }) })), skipDuplicates: true });
+    const ids = new Map((await tx.chat.findMany({ where: { userId, clientId: { in: [...clients.values()] } }, select: { id: true, clientId: true } })).map((c) => [c.clientId, c.id])), idOf = (c: OldChat) => ids.get(clients.get(c.phone)!)!;
+    await tx.message.createMany({ data: kept.flatMap((c) => c.messages.map((m) => ({ chatId: idOf(c), waId: m.waId, author: m.fromMe ? "PERSON" as const : "CLIENT" as const, body: m.body, at: m.at, delivery: m.fromMe ? "SENT" as const : null }))), skipDuplicates: true });
+    await tx.chat.updateMany({ where: { id: { in: kept.filter(wrote).map(idOf) } }, data: { clientWrote: true } });
+    // Later parts of the history may bring newer messages of a chat that is already here.
+    await tx.$executeRaw`UPDATE "Chat" c SET "lastMessageAt" = m.at FROM (SELECT "chatId", max("at") AS at FROM "Message" WHERE "chatId" = ANY(${kept.map(idOf)}) GROUP BY 1) m WHERE m."chatId" = c."id"`;
+    return kept.length;
   });
 }
 

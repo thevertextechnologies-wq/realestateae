@@ -4,6 +4,7 @@
  */
 import { appendFileSync, existsSync, statSync, truncateSync } from "node:fs";
 import { randomUUID } from "node:crypto";
+import type { OldChat } from "../src/server/whatsapp/inbox";
 import type { WAMessage, WASocket, SignalDataTypeMap, AuthenticationState, BaileysEventMap, WACallEvent } from "baileys";
 
 if (existsSync(".env.local")) process.loadEnvFile(".env.local");
@@ -16,6 +17,7 @@ const say = (event: string, data: object = {}) => {
   try { appendFileSync(LOG, `${line}\n`); } catch { /* The log must never stop the server. */ }
 };
 const reason = (e: unknown) => (e instanceof Error ? e.name : "error");
+const noNumbers = (text: string) => text.slice(0, 200).replace(/\d{5,}/g, "#");
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 async function main() {
@@ -31,16 +33,19 @@ async function main() {
   const { dropLease, holdLease, linked, setLink, unlinked } = await import("../src/server/whatsapp/link");
   const { dueFollowUp, enrol, runFollowUp } = await import("../src/server/follow-up");
   const { contentOf, opusSeconds } = await import("../src/server/whatsapp/content");
-  const logger = pino({ level: "silent" });
+  /** The library's own warnings, without the details, which hold numbers. */
+  const logger = pino({ level: "warn" }, { write: (line: string) => { const { level, msg = "", err } = JSON.parse(line) as { level: number; msg?: string; err?: { type?: string; message?: string } }; say("library", { level, msg: noNumbers(msg), ...(err ? { problem: noNumbers(`${err.type}: ${err.message}`) } : {}) }); } });
 
   type Session = { userId: string; sock: WASocket | null; open: boolean; ended: boolean; tries: number; since: number; sending: boolean; calls: Map<string, { phone: string; accepted?: number }>; onWhatsApp: Set<string> };
   const sessions = new Map<string, Session>();
   const instance = randomUUID();
 
   /** The login, read from and written to the encrypted table. */
-  async function loadAuth(userId: string): Promise<AuthenticationState & { save: () => Promise<void> }> {
+  async function loadAuth(userId: string, ended: () => boolean): Promise<AuthenticationState & { save: () => Promise<void> }> {
     const pack = (v: unknown) => JSON.stringify(v, BufferJSON.replacer), unpack = (v: string) => JSON.parse(v, BufferJSON.reviver);
     const saved = (await readKeys(userId, ["creds"])).get("creds");
+    // Leftovers of an older link would only confuse a new one.
+    if (!saved) await forgetKeys(userId);
     const creds = saved ? unpack(saved) : initAuthCreds();
     return {
       creds,
@@ -53,7 +58,7 @@ async function main() {
           }
           return out;
         },
-        set: async (data) => writeKeys(userId, Object.fromEntries(Object.entries(data).flatMap(([type, rows]) => Object.entries(rows ?? {}).map(([id, v]) => [`${type}:${id}`, v ? pack(v) : null])))),
+        set: async (data) => ended() ? undefined : writeKeys(userId, Object.fromEntries(Object.entries(data).flatMap(([type, rows]) => Object.entries(rows ?? {}).map(([id, v]) => [`${type}:${id}`, v ? pack(v) : null])))),
       }, logger),
       save: () => writeKeys(userId, { creds: pack(creds) }),
     };
@@ -102,9 +107,8 @@ async function main() {
       if (jid && (isPnUser(jid) || isLidUser(jid)) && m.key.id && m.message && Number(m.messageTimestamp) > oldest) byChat.set(jid, [...(byChat.get(jid) ?? []), m]);
     }
     const time = (l: WAMessage[]) => Math.max(...l.map((m) => Number(m.messageTimestamp)));
-    let saved = 0;
+    const old: OldChat[] = [];
     for (const [jid, list] of [...byChat].sort((a, b) => time(b[1]) - time(a[1])).slice(0, HISTORY.chats)) {
-      if (s.ended) return;
       const phone = await phoneOf(s, jid, number.get(jid), list[0].key.remoteJidAlt);
       if (!phone) continue;
       const rows = list.flatMap((m) => {
@@ -112,9 +116,9 @@ async function main() {
         return found ? [{ waId: m.key.id!, fromMe: !!m.key.fromMe, body: found.voice ? "Voice message (from before, listen to it on the phone)" : found.body, at: new Date(Number(m.messageTimestamp) * 1000) }] : [];
       });
       const name = names.get(jid) ?? names.get(`${phone.slice(1)}@s.whatsapp.net`) ?? list.find((m) => !m.key.fromMe && m.pushName)?.pushName ?? "";
-      try { if (await saveHistory(s.userId, { phone, name, messages: rows })) saved++; } catch (e) { say("old chat not saved", { user: s.userId, problem: reason(e) }); }
+      old.push({ phone, name, messages: rows });
     }
-    say("old chats", { user: s.userId, found: byChat.size, saved });
+    if (!s.ended) say("old chats", { user: s.userId, received: messages.length, found: byChat.size, saved: await saveHistory(s.userId, old) });
   }
   async function called(s: Session, c: WACallEvent) {
     if (c.isGroup) return;
@@ -192,7 +196,7 @@ async function main() {
     const s: Session = { userId, sock: null, open: false, ended: false, tries, since: (user.whatsappLive ? user.whatsappConnectedAt : null)?.getTime() ?? Date.now(), sending: false, calls: new Map(), onWhatsApp: new Set() };
     sessions.set(userId, s);
     let auth: Awaited<ReturnType<typeof loadAuth>>;
-    try { auth = await loadAuth(userId); } catch (e) {
+    try { auth = await loadAuth(userId, () => s.ended); } catch (e) {
       say("login unreadable", { user: userId, problem: reason(e) });
       sessions.delete(userId);
       return void (await unlinked(userId, "The saved login could not be read. Please scan the QR code again."));
@@ -274,7 +278,11 @@ async function main() {
   process.on("SIGINT", close); process.on("SIGTERM", close);
   process.on("unhandledRejection", (e) => say("unexpected", { problem: reason(e) }));
 
-  if (!(await holdLease(instance))) throw new Error("Another WhatsApp server is already running. Stop it first, or wait 30 seconds.");
+  for (let told = false; !(await holdLease(instance)); told = true) {
+    if (!told) say("waiting: another WhatsApp server is running, this one takes over when it stops");
+    if (closing) return;
+    await pause(5000);
+  }
   say("ready");
   const wantedAtStart = await db.whatsAppLink.findMany({ where: { status: { in: ["CONNECTED", "RECONNECTING", "SCAN"] } } });
   for (const l of wantedAtStart) startSafely(l.userId);

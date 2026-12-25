@@ -36,6 +36,7 @@ export function InboxView() {
     .sort((a, b) => (b.last?.at ?? Number.MAX_SAFE_INTEGER) - (a.last?.at ?? Number.MAX_SAFE_INTEGER));
   const chat = chats.find((c) => c.id === chatId);
   const connected = me.whatsapp.status === "CONNECTED";
+  const loading = me.whatsapp.live && now - (me.whatsapp.connectedAt ?? 0) < 15 * 60_000;
   // Only the owner has these, and only from people who left.
   const left = users.filter((u) => u.id !== me.id && chats.some((c) => c.userId === u.id));
   return (
@@ -70,7 +71,7 @@ export function InboxView() {
                 </li>
               );
             })}
-            {!shown.length && <li><Empty>{chats.length ? "No chats here." : "No chats yet. Link your WhatsApp, add a client, then start a chat."}</Empty></li>}
+            {!shown.length && <li><Empty>{chats.length ? "No chats here." : loading ? "Your old chats are being loaded. This can take a few minutes, please stay linked." : "No chats yet. Link your WhatsApp, add a client, then start a chat."}</Empty></li>}
           </ul>
         </aside>
         {chat ? <Thread key={chat.id} chat={chat} /> : (

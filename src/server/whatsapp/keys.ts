@@ -25,9 +25,11 @@ export async function readKeys(userId: string, names: string[]) {
 /** An empty value deletes. All or nothing: half a login is a broken one. */
 export async function writeKeys(userId: string, values: Record<string, string | null>) {
   const entries = Object.entries(values), gone = entries.filter(([, v]) => v === null).map(([name]) => name);
+  const kept = entries.filter((e): e is [string, string] => e[1] !== null), sealed = kept.map(([name, v]) => seal(v, `${userId}/${name}`));
   await db.$transaction([
     ...(gone.length ? [db.whatsAppKey.deleteMany({ where: { userId, name: { in: gone } } })] : []),
-    ...entries.filter((e): e is [string, string] => e[1] !== null).map(([name, v]) => { const value = seal(v, `${userId}/${name}`); return db.whatsAppKey.upsert({ where: { userId_name: { userId, name } }, create: { userId, name, value }, update: { value } }); }),
+    // All in one go: linking a phone writes thousands of keys, and the database is far away.
+    ...(kept.length ? [db.$executeRaw`INSERT INTO "WhatsAppKey" ("userId", "name", "value") SELECT ${userId}, k.name, k.value FROM unnest(${kept.map(([name]) => name)}::text[], ${sealed}::bytea[]) AS k(name, value) ON CONFLICT ("userId", "name") DO UPDATE SET "value" = EXCLUDED."value"`] : []),
   ]);
 }
 export const forgetKeys = (userId: string) => db.whatsAppKey.deleteMany({ where: { userId } });
