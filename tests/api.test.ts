@@ -144,13 +144,16 @@ test("chats: own number only, and no first message without permission", async ()
   await run("agent", "testClientMessage", { chatId, body: "hello" });
   await run("agent", "sendMessage", { chatId, body: "hi" });
   await assert.rejects(run("owner", "sendMessage", { chatId, body: "hi" }), /only its owner/);
-  assert.equal((await s.loadMessages(u.owner, chatId)).messages.length, 2);
-  await assert.rejects(s.loadMessages(u.agent2, chatId), /not found/);
-  await assert.rejects(s.loadMessages(u["other-owner"], chatId), /not found/);
+  assert.equal((await s.loadMessages(u.agent, chatId)).messages.length, 2);
+  for (const who of ["owner", "manager", "agent2", "other-owner"]) {
+    await assert.rejects(s.loadMessages(u[who], chatId), /not found/);
+    const seen = await state(who);
+    assert.deepEqual([seen.chats.length, seen.calls.length], [0, 0]);
+  }
   await assert.rejects(run("agent2", "connectWhatsApp", { number: "+971500000001" }), /already connected/);
   says("unused");
   await run("agent", "testMissedCall", { chatId }); await settled();
-  assert.equal((await state("owner")).calls[0].outcome, "MISSED");
+  assert.equal((await state("agent")).calls[0].outcome, "MISSED");
 });
 test("AI answers alone, steps back, and keeps quiet after a person", async () => {
   const chatId = await chatFor("AUTO");
@@ -204,8 +207,7 @@ test("the agent looks up listings, and every step is in the log", async () => {
   const log = await lastRun();
   assert.deepEqual([log.status, log.toolCalls, log.modelCalls, log.tokensIn], ["ANSWERED", 1, 2, 20]);
   assert.deepEqual(log.steps.map((x) => x.type), ["MODEL", "TOOL", "MODEL"]);
-  assert.equal((await lastRun("owner")).id, log.id);
-  for (const who of ["agent2", "other-owner"]) { assert.equal((await s.log.loadAiLog(u[who])).runs.length, 0); await assert.rejects(s.log.loadAiRun(u[who], log.id), /not found/); }
+  for (const who of ["owner", "manager", "agent2", "other-owner"]) { assert.equal((await s.log.loadAiLog(u[who])).runs.length, 0); await assert.rejects(s.log.loadAiRun(u[who], log.id), /not found/); }
 });
 test("a small company gives the AI all its listings at once", async () => {
   const { catalog } = await import("../src/server/agent");
@@ -241,6 +243,7 @@ test("the agent saves a lead and asks for a viewing once", async () => {
   assert.deepEqual([now.leads.length, now.leads[0].source, now.leads[0].agentId, now.tasks.length, now.viewings.length], [1, "WHATSAPP", u.agent.id, 1, 0]);
   assert.match(lastBody, /next 90 days/);
   assert.match(lastBody, /never named this budget/);
+  assert.ok(!/Layla/.test(JSON.stringify(now.tasks)), "the whole team sees tasks");
   assert.equal(now.chats[0].handover, null);
   says({ ...need, with: { ...need.with, budget: 3_000_000, message_to_client: "Noted, [client]." } });
   await write(chatId, "I can pay 3 million");
@@ -300,8 +303,8 @@ test("a missed call and voice messages", async () => {
   assert.deepEqual([call.handledBy, call.transcript.length], ["AI", 2]);
   assert.deepEqual((await lastRun()).steps.map((x) => x.type), ["HEARING", "MODEL", "SPEECH"]);
   const { loadVoice } = await import("../src/server/state");
-  assert.equal((await loadVoice(u.owner, list.at(-1)!.id)).data.length, 900);
-  for (const who of ["agent2", "other-owner"]) await assert.rejects(loadVoice(u[who], list.at(-1)!.id), /not found/);
+  assert.equal((await loadVoice(u.agent, list.at(-1)!.id)).data.length, 900);
+  for (const who of ["owner", "manager", "agent2", "other-owner"]) await assert.rejects(loadVoice(u[who], list.at(-1)!.id), /not found/);
   await s.db.client.updateMany({ data: { language: "Urdu" } }); spokenIn = "hin"; heard = "हिंदी";
   await voice(chatId);
   assert.equal((await s.loadMessages(u.agent, chatId)).messages.at(-2)!.body, "اردو");
@@ -329,12 +332,13 @@ test("someone leaves", async () => {
   assert.equal((await state("agent2")).clients.length, 1);
   assert.equal(await s.db.session.count(), 0);
   assert.equal((await s.loadMessages(u.owner, chatId)).chat.userId, u.agent.id);
+  await assert.rejects(s.loadMessages(u.manager, chatId), /not found/);
   await assert.rejects(run("agent", "addClient", client(u.agent.id)), /not active/);
   await assert.rejects(run("owner", "addClient", client(u.agent.id)), /no longer active/);
 });
 test("odd input is refused for every action", async () => {
   const { actions } = await import("../src/server/actions");
   for (const name of Object.keys(actions)) for (const bad of [null, [], "x", { id: { not: "" } }, { id: "'; DROP TABLE x" }, { chatId: 5 }])
-    await run("owner", name, bad as object).then(() => assert.ok(["disconnectWhatsApp", "setMyAi"].includes(name), name), (e: Error) => assert.ok(["ZodError", "Error"].includes(e.name) && !/prisma/i.test(e.message), `${name}: ${e.name} ${e.message}`));
+    await run("owner", name, bad as object).then(() => assert.ok(["disconnectWhatsApp", "setMyAi", "hideSender"].includes(name), name), (e: Error) => assert.ok(["ZodError", "Error"].includes(e.name) && !/prisma/i.test(e.message), `${name}: ${e.name} ${e.message}`));
   await assert.rejects(run("owner", "constructor", {}), /Not found/);
 });

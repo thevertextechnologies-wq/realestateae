@@ -1,5 +1,6 @@
 import { after } from "next/server";
-import { answerClient, receive } from "@/server/answer";
+import { testOnly } from "@/server/actions";
+import { answerClient, receive, VOICE } from "@/server/answer";
 import { limit, requireUser } from "@/server/auth";
 import { db } from "@/server/db";
 import { checkOrigin, refuse, toResponse } from "@/server/errors";
@@ -18,11 +19,11 @@ export async function POST(req: Request, { params }: RouteContext<"/api/chats/[i
     const data = new Uint8Array(await req.arrayBuffer());
     if (data.length > MAX_BYTES) refuse("The voice message is too long", 413);
     if (data.length < 500) refuse("The voice message is empty");
-    if (!me.whatsappNumber) refuse("Turn on WhatsApp first");
+    testOnly(me);
     if (!(await db.chat.findFirst({ where: { id, companyId: me.companyId, userId: me.id } }))) refuse("This chat was not found", 404);
     // The free ElevenLabs credits are for the whole month.
     await limit(`voice:${me.companyId}`, 60, 1440);
-    const messageId = await db.$transaction((tx) => receive(tx, id, "Voice message", { mime, data }));
+    const messageId = await db.$transaction((tx) => receive(tx, id, VOICE, { mime, data }));
     after(() => answerClient(id, messageId));
     return Response.json({ ok: true });
   } catch (error) { return toResponse(error); }

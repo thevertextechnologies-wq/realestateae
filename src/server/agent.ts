@@ -82,9 +82,10 @@ const tools = {
       const at = fromDubai(v.date, v.time), gap = 45 * 60_000;
       if (!(at > Date.now() && at < Date.now() + 90 * 86_400_000)) return { error: "The time must be in the next 90 days" };
       if (await tx.viewing.findFirst({ where: { agentId: chat.userId, status: "PLANNED", startsAt: { gt: new Date(at - gap), lt: new Date(at + gap) } } })) return { error: "The agent is busy then. Ask for another time." };
-      const title = `Confirm viewing: ${listing.ref}, ${dateTime(at)}, ${chat.client.name}`.slice(0, 150);
+      // The whole team sees tasks, so the client's name stays out.
+      const title = `Confirm viewing: ${listing.ref}, ${dateTime(at)}, client ...${chat.client.phone.slice(-4)}`.slice(0, 150);
       if (!(await tx.task.findFirst({ where: { companyId: chat.companyId, title, status: { not: "DONE" } } }))) {
-        await tx.task.create({ data: { companyId: chat.companyId, assigneeId: chat.userId, title, details: `The client asked for this on WhatsApp. ${listing.title}, ${listing.building}, ${listing.area}. Confirm it with the client, then add the viewing.`, priority: "HIGH", dueOn: today() } });
+        await tx.task.create({ data: { companyId: chat.companyId, assigneeId: chat.userId, title, details: `A client asked for this on WhatsApp, see your chats. ${listing.title}, ${listing.building}, ${listing.area}. Confirm it with the client, then add the viewing.`, priority: "HIGH", dueOn: today() } });
         await note(tx, chat, `AI made a task: confirm viewing of ${listing.ref}, ${dateTime(at)}`);
       }
       return { requested: true, message: "Tell the client the agent will confirm the time. It is not booked yet." };

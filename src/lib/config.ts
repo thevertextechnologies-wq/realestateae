@@ -4,7 +4,7 @@ export const APP_NAME = "Vertex Estate";
 
 export const roleLabels: Record<Role, string> = { OWNER: "Owner", MANAGER: "Manager", AGENT: "Agent", COORDINATOR: "Listing coordinator", ACCOUNTANT: "Accountant" };
 export const roleHelp: Record<Role, string> = {
-  OWNER: "Everything, including settings and the whole team's inbox",
+  OWNER: "Everything, including settings. Own WhatsApp chats only",
   MANAGER: "Everything except company settings",
   AGENT: "Their own leads, clients, deals, calls and WhatsApp",
   COORDINATOR: "Listings, permits, viewings and tasks. No money",

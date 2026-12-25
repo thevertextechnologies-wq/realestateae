@@ -2,27 +2,33 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, Bot, Check, FlaskConical, MessageCircle, PhoneMissed, Plus, ScrollText, Send } from "lucide-react";
-import { aiModeHelp, aiModeLabels, canOpen, clientKinds, isManager, stageLabels } from "@/lib/config";
+import { ArrowLeft, Bot, Check, CheckCheck, CircleAlert, Clock, FlaskConical, MessageCircle, PhoneMissed, Plus, ScrollText, Send } from "lucide-react";
+import { aiModeHelp, aiModeLabels, canOpen, clientKinds, languages, stageLabels } from "@/lib/config";
 import { ago, callLength, cn, dateTime, shortMoney } from "@/lib/format";
 import { actions, effectiveAiMode, useMessages, useNow, useVisible } from "@/lib/store";
-import type { AiMode, Chat } from "@/lib/types";
-import { Alert, attempt, Avatar, Badge, Button, buttonClass, Empty, Fact, Field, Form, Modal, PageHeader, SearchBox, Select, Textarea, TextButton, type Tone } from "@/components/ui";
+import type { AiMode, Chat, ClientKind, Delivery, Sender } from "@/lib/types";
+import { Alert, attempt, Avatar, Badge, Button, buttonClass, Empty, Fact, Field, Form, Input, Modal, Options, PageHeader, SearchBox, Select, Textarea, TextButton, type Tone } from "@/components/ui";
 import { WhatsAppTabs } from "@/components/whatsapp-tabs";
 import { Recorder } from "@/components/recorder";
 import { LeadModal } from "./forms";
 import { stageTones } from "./leads";
 
+const deliveries: Record<Delivery, [string, typeof Check, string]> = { HELD: ["Waiting", Clock, ""], PENDING: ["Waiting to be sent", Clock, ""], SENDING: ["Sending", Clock, ""], SENT: ["Sent", Check, ""], DELIVERED: ["Delivered", CheckCheck, ""], READ: ["Read", CheckCheck, "text-sky"], FAILED: ["Not sent", CircleAlert, "text-brand"] };
+function Tick({ delivery }: { delivery: Delivery }) {
+  const [label, Icon, color] = deliveries[delivery];
+  return <span title={label} className={cn("ms-1 inline-flex items-center gap-1 align-middle", color)}><Icon size={14} aria-label={label} />{delivery === "FAILED" && label}</span>;
+}
 const aiTones: Record<AiMode, Tone> = { OFF: "grey", SUGGEST: "blue", AUTO: "green" };
 
 export function InboxView() {
   const chatId = useParams<{ id?: string }>().id;
-  const { chats, clients, everyone, users, me } = useVisible();
+  const { chats, clients, everyone, users, me, senders } = useVisible();
   const now = useNow();
   const router = useRouter();
   const [search, setSearch] = useState("");
   const [whose, setWhose] = useState("me");
   const [starting, setStarting] = useState(false);
+  const [adding, setAdding] = useState<Sender | null>(null);
   const q = search.trim().toLowerCase();
   const nameOf = (c: Chat) => everyone.find((x) => x.id === c.clientId)?.name ?? "Client";
   const shown = chats
@@ -30,18 +36,23 @@ export function InboxView() {
     .sort((a, b) => (b.last?.at ?? Number.MAX_SAFE_INTEGER) - (a.last?.at ?? Number.MAX_SAFE_INTEGER));
   const chat = chats.find((c) => c.id === chatId);
   const connected = me.whatsapp.status === "CONNECTED";
+  // Only the owner has these, and only from people who left.
+  const left = users.filter((u) => u.id !== me.id && chats.some((c) => c.userId === u.id));
   return (
     <>
       <div className={cn(chatId && "max-md:hidden")}>
         <WhatsAppTabs />
-        <PageHeader title="WhatsApp chats" subtitle={connected ? `Test mode on ${me.whatsapp.number}: nothing is sent to a real phone yet` : "Your WhatsApp is not turned on"} action={connected ? <Button data-tour="new-chat" variant="primary" disabled={!clients.length} onClick={() => setStarting(true)}><Plus size={16} /> New chat</Button> : <Link href="/settings" data-tour="new-chat" className={buttonClass("primary")}>Turn on WhatsApp</Link>} />
+        <PageHeader title="WhatsApp chats" subtitle={me.whatsapp.live ? `Linked to ${me.whatsapp.number}. Only you can read these chats` : connected ? `Test mode on ${me.whatsapp.number}: nothing is sent to a real phone` : "Your WhatsApp is not linked"} action={connected ? <Button data-tour="new-chat" variant="primary" disabled={!clients.length} onClick={() => setStarting(true)}><Plus size={16} /> New chat</Button> : <Link href="/settings" data-tour="new-chat" className={buttonClass("primary")}>Link my WhatsApp</Link>} />
       </div>
       <div className="glass grid h-[calc(100dvh-16rem)] min-h-96 overflow-hidden rounded-3xl max-md:h-[calc(100dvh-7rem)] md:grid-cols-[18rem_1fr] xl:grid-cols-[18rem_1fr_16rem]">
         <aside data-tour="chats" className={cn("flex min-h-0 flex-col border-line md:border-e", chatId && "max-md:hidden")}>
           <div className="space-y-2 border-b border-line p-3">
             <SearchBox label="Search chats" value={search} onChange={setSearch} />
-            {isManager(me) && <Select aria-label="Whose inbox" value={whose} onChange={(e) => setWhose(e.target.value)} className="mt-0!"><option value="me">My inbox</option><option value="all">Everyone</option>{users.filter((u) => u.id !== me.id).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select>}
+            {left.length > 0 && <Select aria-label="Whose inbox" value={whose} onChange={(e) => setWhose(e.target.value)} className="mt-0!"><option value="me">My inbox</option><option value="all">Everyone</option>{left.map((u) => <option key={u.id} value={u.id}>{u.name} (left)</option>)}</Select>}
           </div>
+          {senders.length > 0 && <details className="border-b border-line bg-gold-soft/60 px-4 py-2 text-sm"><summary className="cursor-pointer font-semibold">New numbers ({senders.length})</summary>
+            <p className="mt-1 text-xs text-muted">They wrote to you but are not clients. What they wrote is only on your phone.</p>
+            <ul className="max-h-56 divide-y divide-line overflow-y-auto">{senders.map((x) => <li key={x.id} className="py-2"><span className="block truncate font-semibold">{x.name || x.phone}</span><span className="block text-xs text-muted">{x.phone}, {ago(x.at, now)}</span><span className="flex gap-4">{canOpen(me.role, "/clients") && <TextButton onClick={() => setAdding(x)}>Add as client</TextButton>}<TextButton className="text-muted!" onClick={() => attempt(() => actions.hideSender(x.id))}>Private, hide</TextButton></span></li>)}</ul></details>}
           <ul className="min-h-0 flex-1 overflow-y-auto p-2">
             {shown.map((c) => {
               const { last } = c;
@@ -59,13 +70,23 @@ export function InboxView() {
                 </li>
               );
             })}
-            {!shown.length && <li><Empty>{chats.length ? "No chats here." : "No chats yet. Turn on WhatsApp, add a client, then start a chat."}</Empty></li>}
+            {!shown.length && <li><Empty>{chats.length ? "No chats here." : "No chats yet. Link your WhatsApp, add a client, then start a chat."}</Empty></li>}
           </ul>
         </aside>
         {chat ? <Thread key={chat.id} chat={chat} /> : (
           <div className="grid place-items-center p-6 text-center text-sm text-muted max-md:hidden"><span><MessageCircle size={34} aria-hidden className="mx-auto mb-3 text-gold-dark" />{chatId ? "This chat was not found." : "Choose a chat to read it."}</span></div>
         )}
       </div>
+      {adding && (
+        <Modal title="Add as client" onClose={() => setAdding(null)}>
+          <Form submitLabel="Add client" onCancel={() => setAdding(null)} onSubmit={async (v) => { const id = await actions.addSender({ id: adding.id, name: v.name, kind: v.kind as ClientKind, language: v.language }); setAdding(null); router.push(`/inbox/${id}`); }}>
+            <p className="text-sm text-muted">{adding.phone}. Their next messages come here. What they wrote before stays on your phone.</p>
+            <Field label="Name"><Input name="name" required minLength={2} maxLength={100} defaultValue={adding.name} /></Field>
+            <Field label="Type"><Select name="kind"><Options of={clientKinds} /></Select></Field>
+            <Field label="Language"><Select name="language" defaultValue="English">{languages.map((l) => <option key={l}>{l}</option>)}</Select></Field>
+          </Form>
+        </Modal>
+      )}
       {starting && (
         <Modal title="New chat" onClose={() => setStarting(false)}>
           <Form submitLabel="Open chat" onCancel={() => setStarting(false)} onSubmit={async (v) => { const id = await actions.openChat(v.clientId); setStarting(false); router.push(`/inbox/${id}`); }}>
@@ -126,7 +147,7 @@ function Thread({ chat }: { chat: Chat }) {
                   {m.author === "AI" && <span className="mb-0.5 flex items-center gap-1 text-xs font-semibold text-sky-dark"><Bot size={13} aria-hidden /> AI</span>}
                   {m.voice && <audio controls preload="none" src={`/api/voice/${m.id}`} aria-label="Voice message" className="mb-1.5 h-9 w-56 max-w-full" />}
                   <span dir="auto" className="block whitespace-pre-wrap break-words">{m.body}</span>
-                  <span className={cn("mt-0.5 block text-end text-xs", m.author === "PERSON" ? "text-silk/70" : "text-muted")}>{dateTime(m.at)}</span>
+                  <span className={cn("mt-0.5 block text-end text-xs", m.author === "PERSON" ? "text-silk/70" : "text-muted")}>{dateTime(m.at)}{m.delivery && <Tick delivery={m.delivery} />}</span>
                 </div>
               </li>
             ))}
@@ -141,7 +162,7 @@ function Thread({ chat }: { chat: Chat }) {
                 <div className="mt-2 flex flex-wrap gap-2"><Button variant="dark" onClick={() => send(chat.draft!)}><Check size={15} /> Send</Button><Button onClick={() => { setText(chat.draft!); void attempt(() => actions.dropDraft(chat.id)); }}>Edit</Button><Button onClick={() => attempt(() => actions.dropDraft(chat.id))}>Dismiss</Button></div>
               </div>
             )}
-            {me.whatsapp.status !== "CONNECTED" ? <Alert tone="gold">Your WhatsApp is not turned on. <Link href="/settings" className="font-semibold underline">Turn it on</Link> to reply.</Alert>
+            {me.whatsapp.status !== "CONNECTED" ? <Alert tone="gold">Your WhatsApp is not linked. <Link href="/settings" className="font-semibold underline">Link it</Link> to reply.</Alert>
               : !allowed ? <Alert tone="gold">This client has not agreed to WhatsApp messages and has never written to you. Ask them first, then tick the permission in their profile.</Alert>
               : (
                 <form onSubmit={async (e) => { e.preventDefault(); if (sending || !text.trim()) return; setSending(true); if (await send(text)) setText(""); setSending(false); }} className="flex items-end gap-2">
@@ -149,7 +170,7 @@ function Thread({ chat }: { chat: Chat }) {
                   <Button type="submit" variant="primary" aria-label="Send" disabled={sending || !text.trim()} className="size-11 p-0!"><Send size={17} /></Button>
                 </form>
               )}
-            <div className="flex flex-wrap gap-x-4"><TextButton onClick={() => setDemo(true)} className="text-muted!"><FlaskConical size={14} className="me-1 inline" />Test: client writes</TextButton><TextButton onClick={() => attempt(() => actions.testMissedCall(chat.id))} className="text-muted!"><PhoneMissed size={14} className="me-1 inline" />Test: missed call</TextButton><Link href="/ai-log" className="min-h-8 text-sm font-semibold text-muted hover:underline"><ScrollText size={14} className="me-1 inline" />AI log</Link></div>
+            <div className="flex flex-wrap gap-x-4">{!me.whatsapp.live && <><TextButton onClick={() => setDemo(true)} className="text-muted!"><FlaskConical size={14} className="me-1 inline" />Test: client writes</TextButton><TextButton onClick={() => attempt(() => actions.testMissedCall(chat.id))} className="text-muted!"><PhoneMissed size={14} className="me-1 inline" />Test: missed call</TextButton></>}<Link href="/ai-log" className="min-h-8 text-sm font-semibold text-muted hover:underline"><ScrollText size={14} className="me-1 inline" />AI log</Link></div>
           </>}
         </div>
       </section>

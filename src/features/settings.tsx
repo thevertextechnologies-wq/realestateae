@@ -1,29 +1,20 @@
 "use client";
-import { useState } from "react";
 import Link from "next/link";
-import { MessageCircle, Unplug } from "lucide-react";
 import { aiModeHelp, aiModeLabels } from "@/lib/config";
-import { day, isoDay } from "@/lib/format";
 import { actions, currentUser, useDb } from "@/lib/store";
 import type { AiMode } from "@/lib/types";
-import { attempt, Badge, Button, buttonClass, Card, Checkbox, Fact, Field, Form, Input, Modal, PageHeader, Segmented, toast } from "@/components/ui";
+import { attempt, buttonClass, Card, Checkbox, Field, Form, Input, PageHeader, Segmented, toast } from "@/components/ui";
+import { PhoneLinkCard } from "./phone-link";
 
 export function SettingsView() {
   const data = useDb();
   const me = currentUser(data);
   const { company } = data;
-  const [open, setOpen] = useState<"connect" | "disconnect" | null>(null);
-  const connected = me.whatsapp.status === "CONNECTED";
   return (
     <>
       <PageHeader title="Settings" />
       <div className="grid gap-5 lg:grid-cols-2">
-        <Card title="My WhatsApp" section="/inbox" tour="whatsapp" action={<Badge tone={connected ? "green" : "red"}>{connected ? "Test mode" : "Off"}</Badge>}>
-          {connected ? <>
-            <dl className="mb-4 grid grid-cols-2 gap-4"><Fact label="Number">{me.whatsapp.number}</Fact><Fact label="Turned on">{day(me.whatsapp.connectedAt ? isoDay(me.whatsapp.connectedAt) : null)}</Fact></dl>
-            <Button variant="danger" onClick={() => setOpen("disconnect")}><Unplug size={16} /> Turn off</Button>
-          </> : <><p className="mb-4 text-sm text-muted">Test mode lets you try the inbox and the AI. Nothing is sent to a real phone. The QR code to link your own WhatsApp comes with the WhatsApp server.</p><Button variant="primary" onClick={() => setOpen("connect")}><MessageCircle size={16} /> Turn on test mode</Button></>}
-        </Card>
+        <PhoneLinkCard />
         <Card title="My AI" section="/assistant" tour="ai">
           <p className="mb-2 text-sm font-medium">Replies on my number</p>
           <Segmented label="AI replies" options={Object.entries(aiModeLabels) as [AiMode, string][]} value={me.aiMode} onChange={(aiMode) => attempt(() => actions.setMyAi({ aiMode }), "Saved")} />
@@ -42,12 +33,6 @@ export function SettingsView() {
         </Card>}
         <Card title="Password" section="/settings"><p className="mb-4 text-sm text-muted">Changing it signs you out on all other devices.</p><Link href="/password" className={buttonClass()}>Change password</Link></Card>
       </div>
-      {open === "connect" && <Modal title="Turn on test mode" onClose={() => setOpen(null)}>
-        <Form submitLabel="Turn on" onCancel={() => setOpen(null)} onSubmit={async (v) => { await actions.connectWhatsApp(v.number); toast("Test mode is on"); setOpen(null); }}>
-          <Field label="Your WhatsApp number" hint="Only a label for now. Your phone is not linked."><Input name="number" type="tel" required placeholder="+971 50 123 4567" defaultValue={me.phone} /></Field>
-        </Form>
-      </Modal>}
-      {open === "disconnect" && <Modal title="Turn off WhatsApp" onClose={() => setOpen(null)}><Form submitLabel="Turn off" onCancel={() => setOpen(null)} onSubmit={async () => { await actions.disconnectWhatsApp(); toast("Turned off"); setOpen(null); }}><p className="text-sm">New messages stop arriving here and the AI stops replying. Old chats stay in the CRM.</p></Form></Modal>}
     </>
   );
 }

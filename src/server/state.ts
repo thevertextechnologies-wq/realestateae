@@ -4,6 +4,7 @@ import type { Assistant, Chat, Database, DealDocument, Message, User as PublicUs
 import type { Chat as ChatRow, Message as MessageRow, User } from "@/generated/prisma/client";
 import { db } from "./db";
 import { refuse } from "./errors";
+import { serverOnline } from "./whatsapp/link";
 
 export const isManager = (u: User) => u.role === "OWNER" || u.role === "MANAGER";
 export const dateOnly = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
@@ -11,20 +12,29 @@ export const toDate = (day: string | null | undefined) => (day ? new Date(`${day
 
 const publicUser = (u: User): PublicUser => ({
   id: u.id, name: u.name, email: u.email, phone: u.phone, role: u.role, jobTitle: u.jobTitle, brn: u.brn, brnExpiry: dateOnly(u.brnExpiry) ?? "", active: u.active,
-  whatsapp: { status: u.whatsappNumber ? "CONNECTED" : "DISCONNECTED", number: u.whatsappNumber ?? "", connectedAt: u.whatsappConnectedAt?.getTime() ?? null }, aiMode: u.aiMode, aiCalls: u.aiCalls,
+  whatsapp: { status: u.whatsappNumber ? "CONNECTED" : "DISCONNECTED", number: u.whatsappNumber ?? "", connectedAt: u.whatsappConnectedAt?.getTime() ?? null, live: u.whatsappLive }, aiMode: u.aiMode, aiCalls: u.aiCalls,
 });
 const toChat = (c: ChatRow, last?: MessageRow & { voice: object | null }): Chat => ({ id: c.id, userId: c.userId, clientId: c.clientId, aiMode: c.aiMode, handover: c.handover, draft: c.draft, unread: c.unread, clientWrote: c.clientWrote, last: last ? toMessage(last) : null });
 const sound = { voice: { select: { messageId: true } } } as const;
-const toMessage = (m: MessageRow & { voice: object | null }): Message => ({ voice: !!m.voice, id: m.id, author: m.author, body: m.body, at: m.at.getTime() });
+const toMessage = (m: MessageRow & { voice: object | null }): Message => ({ voice: !!m.voice, delivery: m.delivery, id: m.id, author: m.author, body: m.body, at: m.at.getTime() });
+
+/**
+ * Chats, calls, voice messages and the AI log belong to the person whose number it is. Nobody else reads them,
+ * not even the owner or a manager. Only when someone has left does the owner see theirs.
+ */
+export const ownTalks = (me: User) => (me.role === "OWNER" ? { companyId: me.companyId, OR: [{ userId: me.id }, { user: { active: false } }] } : { companyId: me.companyId, userId: me.id });
 
 export async function loadState(me: User): Promise<Database> {
   const { companyId } = me;
   const may = (path: string) => canOpen(me.role, path);
   const mine = me.role === "AGENT" ? { companyId, agentId: me.id } : { companyId };
-  const own = isManager(me) ? { companyId } : { companyId, userId: me.id };
+  const own = ownTalks(me);
   const reports = may("/reports");
   const newest = { createdAt: "desc" } as const;
-  const [company, users, clients, leads, listings, viewings, deals, tasks, chats, calls, activity, sent, missed] = await Promise.all([
+  const [link, online, senders, company, users, clients, leads, listings, viewings, deals, tasks, chats, calls, activity, sent, missed] = await Promise.all([
+    db.whatsAppLink.findUnique({ where: { userId: me.id } }),
+    serverOnline(),
+    db.unknownSender.findMany({ where: { userId: me.id, hidden: false }, orderBy: { at: "desc" }, take: 50 }),
     db.company.findUniqueOrThrow({ where: { id: companyId } }),
     db.user.findMany({ where: { companyId }, orderBy: { createdAt: "asc" } }),
     db.client.findMany({ where: mine, orderBy: newest }),
@@ -47,6 +57,8 @@ export async function loadState(me: User): Promise<Database> {
     currentUserId: me.id,
     company: { name: company.name, orn: company.orn, trn: company.trn, phone: company.phone, address: company.address, permitWarningDays: company.permitWarningDays, defaultCommission: company.defaultCommission, defaultAgentShare: company.defaultAgentShare },
     assistant: company.assistant as Assistant,
+    link: { status: link?.status ?? "OFF", qr: link?.status === "SCAN" ? link.qr : null, problem: link?.problem ?? "", serverOnline: online, autoAdd: me.whatsappAutoAdd },
+    senders: senders.map((x) => ({ id: x.id, phone: x.phone, name: x.name, at: x.at.getTime() })),
     aiReady: !!process.env.OPENROUTER_API_KEY,
     voiceReady: !!process.env.ELEVENLABS_API_KEY,
     users: users.map(publicUser),
@@ -68,12 +80,12 @@ export async function loadState(me: User): Promise<Database> {
 }
 
 export async function loadMessages(me: User, chatId: string): Promise<{ chat: Chat; messages: Message[] }> {
-  const chat = await db.chat.findFirst({ where: { id: chatId, companyId: me.companyId, ...(isManager(me) ? {} : { userId: me.id }) } });
+  const chat = await db.chat.findFirst({ where: { id: chatId, ...ownTalks(me) } });
   if (!chat) return refuse("This chat was not found", 404);
   const rows = await db.message.findMany({ where: { chatId }, orderBy: { at: "desc" }, take: 200, include: sound });
   return { chat: toChat(chat, rows[0]), messages: rows.reverse().map(toMessage) };
 }
 export async function loadVoice(me: User, messageId: string) {
-  const note = await db.voiceNote.findFirst({ where: { messageId, message: { chat: { companyId: me.companyId, ...(isManager(me) ? {} : { userId: me.id }) } } } });
+  const note = await db.voiceNote.findFirst({ where: { messageId, message: { chat: ownTalks(me) } } });
   return note ?? refuse("This voice message was not found", 404);
 }

@@ -6,7 +6,7 @@ export type WhatsAppStatus = "CONNECTED" | "DISCONNECTED";
 export type AiMode = "OFF" | "SUGGEST" | "AUTO";
 
 /** Every user has their own number, inbox and AI settings. */
-export type WhatsAppConnection = { status: WhatsAppStatus; number: string; connectedAt: number | null };
+export type WhatsAppConnection = { status: WhatsAppStatus; number: string; connectedAt: number | null; /** A real phone is linked, not test mode. */ live: boolean };
 
 export type User = {
   id: string;
@@ -125,7 +125,11 @@ export type Priority = "LOW" | "MEDIUM" | "HIGH";
 export type Task = { id: string; title: string; details: string; status: TaskStatus; priority: Priority; dueOn: string | null; assigneeId: string; createdAt: number };
 
 export type MessageAuthor = "CLIENT" | "PERSON" | "AI" | "SYSTEM";
-export type Message = { id: string; author: MessageAuthor; body: string; at: number; /** There is a sound to play. */ voice: boolean };
+export type Message = { id: string; author: MessageAuthor; body: string; at: number; /** There is a sound to play. */ voice: boolean; /** Empty: received, or test mode. */ delivery: Delivery | null };
+export type Delivery = "HELD" | "PENDING" | "SENDING" | "SENT" | "DELIVERED" | "READ" | "FAILED";
+export type PhoneLink = { status: "WAITING" | "SCAN" | "CONNECTED" | "RECONNECTING" | "STOPPING" | "OFF"; qr: string | null; problem: string; serverOnline: boolean; autoAdd: boolean };
+/** Wrote on WhatsApp but is not in the CRM. */
+export type Sender = { id: string; phone: string; name: string; at: number };
 export type Chat = {
   id: string;
   /** Whose WhatsApp number this conversation is on. */
@@ -181,6 +185,9 @@ export type Database = {
   currentUserId: string;
   company: Company;
   assistant: Assistant;
+  /** This person's own phone. */
+  link: PhoneLink;
+  senders: Sender[];
   /** An AI key is set on the server. */
   aiReady: boolean;
   /** A voice key is set on the server. */

@@ -95,15 +95,16 @@ function Nav({ onNavigate }: { onNavigate: () => void }) {
 function TopBar({ onTour }: { onTour: () => void }) {
   const data = useDb();
   const me = currentUser(data);
-  const connected = me.whatsapp.status === "CONNECTED";
+  const { live, status } = me.whatsapp, on = status === "CONNECTED", working = live && data.link.serverOnline && data.link.status === "CONNECTED";
+  const label = live ? (working ? "WhatsApp: linked" : "WhatsApp: not connected") : on ? "WhatsApp: test mode" : "Link my WhatsApp";
   return (
     <>
       <div className="flex min-w-0 flex-1 items-center gap-2 px-2">
         <span className="truncate text-sm font-semibold">{data.company.name}</span>
       </div>
-      <Link href="/settings" aria-label={connected ? "My WhatsApp is in test mode" : "Turn on my WhatsApp"} className="flex min-h-10 items-center gap-2 rounded-full px-3 text-sm font-semibold hover:bg-gold-soft">
-        <span aria-hidden className={cn("size-2 rounded-full", connected ? "bg-gold" : "bg-brand")} />
-        <span className="max-sm:hidden">{connected ? "WhatsApp: test mode" : "Turn on WhatsApp"}</span>
+      <Link href="/settings" aria-label={label} className="flex min-h-10 items-center gap-2 rounded-full px-3 text-sm font-semibold hover:bg-gold-soft">
+        <span aria-hidden className={cn("size-2 rounded-full", working ? "bg-leaf" : on ? "bg-gold" : "bg-brand")} />
+        <span className="max-sm:hidden">{label}</span>
       </Link>
       <ProfileMenu onTour={onTour} />
     </>

@@ -2,7 +2,7 @@
 /** The browser's copy of what this person may see. The API decides everything; see src/server/actions.ts. */
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { canOpen, seesAllRecords } from "./config";
-import type { AiMode, Assistant, Call, Chat, Client, Company, Database, DealStage, Lead, LeadStage, Listing, Message, Source, Task, TaskStatus, User, ViewingStatus } from "./types";
+import type { AiMode, Assistant, Call, Chat, Client, ClientKind, Company, Database, DealStage, Lead, LeadStage, Listing, Message, Source, Task, TaskStatus, User, ViewingStatus } from "./types";
 
 type Snapshot = { data: Database | null; error: string };
 let snap: Snapshot = { data: null, error: "" };
@@ -147,6 +147,10 @@ export const actions = {
   deactivateUser: (id: string, handTo: string) => call("deactivateUser", { id, handTo }),
   reactivateUser: (id: string) => call("reactivateUser", { id }),
   connectWhatsApp: (number: string) => call("connectWhatsApp", { number }),
+  linkWhatsApp: () => call("linkWhatsApp", { confirm: true }),
+  setAutoAdd: (on: boolean) => call("setAutoAdd", { on }, (d) => ({ ...d, link: { ...d.link, autoAdd: on } })),
+  addSender: (input: { id: string; name: string; kind: ClientKind; language: string }) => call("addSender", input),
+  hideSender: (id: string) => call("hideSender", { id }, (d) => ({ ...d, senders: d.senders.filter((x) => x.id !== id) })),
   disconnectWhatsApp: () => call("disconnectWhatsApp", {}),
   setMyAi: (change: Partial<Pick<User, "aiMode" | "aiCalls">>) => call("setMyAi", change, (d) => ({ ...d, users: patch(d.users, d.currentUserId, change) })),
   openChat: (clientId: string) => call("openChat", { clientId }),

@@ -3,7 +3,7 @@ import type { AiKind, AiStatus, AiStepType, Prisma, User } from "@/generated/pri
 import type { AiLog, AiRunDetails } from "@/lib/types";
 import { db } from "./db";
 import { refuse } from "./errors";
-import { isManager } from "./state";
+import { ownTalks } from "./state";
 
 const KEEP_DAYS = 90;
 /** A run that never ended (the server stopped) is shown as failed after this time. */
@@ -44,14 +44,13 @@ export async function startRun(chat: { id: string; companyId: string; userId: st
   };
 }
 
-const visible = (me: User) => (isManager(me) ? { companyId: me.companyId } : { companyId: me.companyId, userId: me.id });
 const shape = (r: Prisma.AiRunGetPayload<{ include: { client: true; user: true } }>) => {
   const stuck = r.status === "RUNNING" && Date.now() - r.at.getTime() > STUCK_MS;
   return { id: r.id, kind: r.kind, status: stuck ? ("FAILED" as const) : r.status, client: r.client.name, person: r.user.name, chatId: r.chatId, question: r.question, reply: r.reply, reason: stuck ? "The server stopped before the AI was done" : r.reason, model: r.model, modelCalls: r.modelCalls, toolCalls: r.toolCalls, tokensIn: r.tokensIn, tokensOut: r.tokensOut, ms: r.ms, at: r.at.getTime() };
 };
 const PAGE = 50;
 export async function loadAiLog(me: User, before?: number): Promise<AiLog> {
-  const where = visible(me), today = { ...where, at: { gte: new Date(Date.now() - 86_400_000) } };
+  const where = ownTalks(me), today = { ...where, at: { gte: new Date(Date.now() - 86_400_000) } };
   const [rows, byStatus, sums] = await Promise.all([
     db.aiRun.findMany({ where: before ? { ...where, at: { lt: new Date(before) } } : where, orderBy: { at: "desc" }, take: PAGE + 1, include: { client: true, user: true } }),
     db.aiRun.groupBy({ by: ["status"], where: today, _count: true }),
@@ -61,7 +60,7 @@ export async function loadAiLog(me: User, before?: number): Promise<AiLog> {
   return { runs: rows.slice(0, PAGE).map(shape), more: rows.length > PAGE, day: { total: byStatus.reduce((n, x) => n + x._count, 0), answered: count("ANSWERED", "DRAFTED"), handedOver: count("HANDED_OVER"), failed: count("FAILED"), modelCalls: sums._sum.modelCalls ?? 0, averageMs: Math.round(sums._avg.ms ?? 0) } };
 }
 export async function loadAiRun(me: User, id: string): Promise<AiRunDetails> {
-  const row = await db.aiRun.findFirst({ where: { id, ...visible(me) }, include: { client: true, user: true, steps: { orderBy: { position: "asc" } } } });
+  const row = await db.aiRun.findFirst({ where: { id, ...ownTalks(me) }, include: { client: true, user: true, steps: { orderBy: { position: "asc" } } } });
   if (!row) return refuse("This entry was not found", 404);
   return { ...shape(row), steps: row.steps.map((s) => ({ id: s.id, type: s.type, name: s.name, input: s.input, output: s.output, ok: s.ok, ms: s.ms, tokensIn: s.tokensIn, tokensOut: s.tokensOut, at: s.at.getTime() })) };
 }

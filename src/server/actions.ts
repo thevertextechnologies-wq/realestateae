@@ -6,11 +6,12 @@ import { fromDubai, isoDay, time } from "@/lib/format";
 import { permitState } from "@/lib/permit";
 import { cleanPhone } from "@/lib/phone";
 import type { Assistant, DealDocument } from "@/lib/types";
-import { answerClient, missedCall, receive, speakMessage } from "./answer";
+import { answerClient, missedCall, personReplied, receive, speakMessage } from "./answer";
 import { hashPassword, passwordSchema } from "./auth";
 import { db, type Tx } from "./db";
 import { refuse } from "./errors";
 import { dateOnly, isManager, toDate } from "./state";
+import { turnOff } from "./whatsapp/link";
 
 type Context = { tx: Tx; me: User; company: Company; log: (text: string) => Promise<unknown>; /** Runs once the change is saved. */ later: (work: () => Promise<unknown>) => void };
 const action = <S extends z.ZodType>(input: S, run: (v: z.output<S>, ctx: Context) => Promise<unknown>) => ({ input, run: run as (v: unknown, ctx: Context) => Promise<unknown> });
@@ -47,6 +48,8 @@ function allowRecord(me: User, path: string, agentId: string) {
 }
 const manager = (me: User) => { if (!isManager(me)) refuse("Only the owner or a manager can do this", 403); };
 const owner = (me: User) => { if (me.role !== "OWNER") refuse("Only the owner can do this", 403); };
+/** On a linked phone, a test would send the AI's answer to the real client. */
+export const testOnly = (me: User) => { if (!me.whatsappNumber) refuse("Turn on test mode in Settings first"); if (me.whatsappLive) refuse("Tests are only for test mode: your real phone is linked"); };
 const minutesSince = (d: Date) => Math.max(1, Math.round((Date.now() - d.getTime()) / 60_000));
 const today = () => isoDay(Date.now());
 const colleague = async ({ tx, me }: Context, userId: string) => found(await tx.user.findFirst({ where: { id: userId, companyId: me.companyId } }));
@@ -287,7 +290,8 @@ export const actions = {
     await tx.deal.updateMany({ where: { ...mine, stage: { not: "COMPLETED" } }, data: move });
     await tx.viewing.updateMany({ where: { ...mine, status: "PLANNED" }, data: move });
     await tx.task.updateMany({ where: { assigneeId: user.id, status: { not: "DONE" } }, data: { assigneeId: heir.id } });
-    await tx.user.update({ where: { id: user.id }, data: { active: false, aiMode: "OFF", aiCalls: false, whatsappNumber: null, whatsappConnectedAt: null } });
+    await tx.user.update({ where: { id: user.id }, data: { active: false, aiMode: "OFF", aiCalls: false } });
+    await turnOff(tx, user.id);
     await tx.session.deleteMany({ where: { userId: user.id } });
     await ctx.log(`deactivated ${user.name} and moved the work to ${heir.name}`);
   }),
@@ -300,12 +304,31 @@ export const actions = {
   }),
 
   // ---------- My WhatsApp and AI ----------
-  /** Test mode until the WhatsApp server exists: chats work, nothing reaches a real phone. */
+  /** Test mode: chats work, nothing reaches a real phone. */
   connectWhatsApp: action(z.object({ number: phone }), async (v, ctx) => {
+    if (ctx.me.whatsappLive) refuse("Your phone is linked already");
     if (await ctx.tx.user.findFirst({ where: { whatsappNumber: v.number, NOT: { id: ctx.me.id } } })) refuse("This number is already connected to another person", 409);
     await ctx.tx.user.update({ where: { id: ctx.me.id }, data: { whatsappNumber: v.number, whatsappConnectedAt: new Date() } });
   }),
-  disconnectWhatsApp: action(z.object({}), async (_, ctx) => { await ctx.tx.user.update({ where: { id: ctx.me.id }, data: { whatsappNumber: null, whatsappConnectedAt: null } }); }),
+  /** Asks the WhatsApp server for a QR code. */
+  linkWhatsApp: action(z.object({ confirm: z.literal(true) }), async (_, { tx, me }) => {
+    const link = await tx.whatsAppLink.findUnique({ where: { userId: me.id } });
+    if (link?.status === "STOPPING") refuse("The old link is still being ended. Try again in a moment.", 409);
+    if (link && link.status !== "OFF") return;
+    await tx.whatsAppLink.upsert({ where: { userId: me.id }, create: { userId: me.id }, update: { status: "WAITING", qr: null, problem: "" } });
+  }),
+  disconnectWhatsApp: action(z.object({}), async (_, ctx) => { await turnOff(ctx.tx, ctx.me.id); }),
+  setAutoAdd: action(z.object({ on: z.boolean() }), async (v, ctx) => { allow(ctx.me, "/clients"); await ctx.tx.user.update({ where: { id: ctx.me.id }, data: { whatsappAutoAdd: v.on } }); }),
+  /** Someone wrote who is not in the CRM yet. */
+  addSender: action(z.object({ id, name: required("the name", 100, 2), kind: z.enum(["BUYER", "TENANT", "OWNER", "INVESTOR"]), language: text(30) }), async (v, ctx) => {
+    const { tx, me } = ctx;
+    const sender = found(await tx.unknownSender.findFirst({ where: { id: v.id, userId: me.id } }));
+    const client = await saveClient({ name: v.name, kind: v.kind, language: v.language || "English", phone: sender.phone, email: "", nationality: "", agentId: me.id, notes: "Wrote on WhatsApp", optIn: false }, ctx);
+    await tx.unknownSender.delete({ where: { id: sender.id } });
+    // They wrote first, so we may answer.
+    return (await tx.chat.create({ data: { companyId: me.companyId, userId: me.id, clientId: client.id, clientWrote: true } })).id;
+  }),
+  hideSender: action(z.object({ id }), async (v, ctx) => { await ctx.tx.unknownSender.updateMany({ where: { id: v.id, userId: ctx.me.id }, data: { hidden: true, name: "" } }); }),
   setMyAi: action(z.object({ aiMode: aiMode.optional(), aiCalls: z.boolean().optional() }), async (v, ctx) => { await ctx.tx.user.update({ where: { id: ctx.me.id }, data: v }); }),
 
   // ---------- Chats ----------
@@ -324,11 +347,7 @@ export const actions = {
     if (!me.whatsappNumber) refuse("Connect your WhatsApp first");
     // Writing first to people who never agreed is what gets a number blocked.
     if (!chat.client.optIn && !chat.clientWrote) refuse("This client has not agreed to WhatsApp messages");
-    const at = new Date();
-    await tx.message.create({ data: { chatId: chat.id, author: "PERSON", body: v.body, at } });
-    // The AI must not talk over a person: it stays quiet here until it is given the chat back.
-    await tx.chat.update({ where: { id: chat.id }, data: { draft: null, unread: 0, lastMessageAt: at, handover: (chat.aiMode ?? me.aiMode) === "AUTO" ? (chat.handover ?? "you replied yourself") : null } });
-    for (const lead of await tx.lead.findMany({ where: { clientId: chat.clientId, agentId: me.id, stage: "NEW" } })) await tx.lead.update({ where: { id: lead.id }, data: { stage: "CONTACTED", firstReplyMinutes: minutesSince(lead.createdAt) } });
+    await personReplied(tx, { ...chat, user: me, company: ctx.company }, v.body);
   }),
   setChatAi: action(chatId.extend({ aiMode: aiMode.nullable() }), async (v, ctx) => { const chat = await one.ownChat(ctx, v.chatId); await ctx.tx.chat.update({ where: { id: chat.id }, data: { aiMode: v.aiMode, handover: null, ...(v.aiMode === "OFF" ? { draft: null } : {}) } }); }),
   giveBackToAi: action(chatId, async (v, ctx) => { const chat = await one.ownChat(ctx, v.chatId); await ctx.tx.chat.update({ where: { id: chat.id }, data: { handover: null } }); }),
@@ -336,13 +355,13 @@ export const actions = {
   /** Test mode: plays the client. */
   testClientMessage: action(chatId.extend({ body: required("a message", 1000) }), async (v, ctx) => {
     const chat = await one.ownChat(ctx, v.chatId);
-    if (!ctx.me.whatsappNumber) refuse("Turn on WhatsApp first");
+    testOnly(ctx.me);
     const messageId = await receive(ctx.tx, chat.id, v.body);
     ctx.later(() => answerClient(chat.id, messageId));
   }),
   testMissedCall: action(chatId, async (v, ctx) => {
     const chat = await one.ownChat(ctx, v.chatId);
-    if (!ctx.me.whatsappNumber) refuse("Turn on WhatsApp first");
+    testOnly(ctx.me);
     const said = await missedCall(ctx.tx, { ...chat, user: ctx.me, company: ctx.company });
     if (said) ctx.later(() => speakMessage(said));
   }),
