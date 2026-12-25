@@ -17,6 +17,7 @@ Built with Next.js 16, Prisma 7 and PostgreSQL.
 | AI memory: what it learned about a client, per chat | Real, kept in the database |
 | Team chat, boards (like Trello) and tickets | Real |
 | AI that talks live in WhatsApp calls (English) | Real: picks up when the agent does not, and calls clients. Needs the WhatsApp server, the ElevenLabs key and "Live calls" in Settings. New: try it with your own second number first |
+| Attendance with the place, offices and branches | Real: people check in on their phone, within the circle around an office |
 | Listing photos | Not connected yet |
 
 ## Start
@@ -113,6 +114,7 @@ TEST_DATABASE_URL=postgresql://user:pass@localhost:5432/crm_test npm test
 | `src/server/ai.ts`, `voice.ts` | OpenRouter and ElevenLabs |
 | `src/server/answer.ts` | What happens after a message, voice message or missed call |
 | `src/server/workspace.ts` | Team chat, boards and tickets |
+| `src/server/attendance.ts` | Offices, check-in and check-out |
 | `src/server/follow-up.ts` | Runs the pipelines |
 | `src/server/ai-log.ts` | The AI log |
 | `whatsapp/server.ts`, `src/server/whatsapp/` | The WhatsApp server |
@@ -127,6 +129,10 @@ TEST_DATABASE_URL=postgresql://user:pass@localhost:5432/crm_test npm test
   days becomes a client with up to 50 old messages, and in old chats the AI only suggests. Groups are always ignored.
 - **Chats belong to one user**: nobody else can read them, not even the owner or a manager. That also covers calls, voice messages and
   the AI log. Only after someone is deactivated can the owner read their client chats.
+- **Every number has its own chats**: the inbox shows only the number that is linked now. After unlinking it is empty; clients, leads
+  and calls stay. Linking the same number again brings its chats back, and nothing ever goes out from another number.
+- **Attendance**: the place is saved only when someone checks in or out, never in between. Away from every office a reason is needed,
+  and managers see the distance. Only managers see the team. A phone can be made to lie about its place, so this is no proof.
 - **Inside the company**: only the people in a team chat can read it. Tickets are for the writer, the worker and managers.
   Boards and tasks are for the whole team, so no private client details belong there.
 - **Security**: the login of a linked phone is encrypted (AES-256-GCM) with `WHATSAPP_SECRET`, which is not in the database.

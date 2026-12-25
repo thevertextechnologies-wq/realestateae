@@ -22,6 +22,8 @@ export const ago = (at: number, now: number) => {
   if (minutes < 1440) return `${Math.floor(minutes / 60)} h`;
   return `${Math.floor(minutes / 1440)} d`;
 };
+/** 545 → 9 h 5 min */
+export const duration = (minutes: number) => (minutes >= 60 ? `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ""}` : `${minutes} min`);
 export const callLength = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 export const bedsLabel = (n: number) => (n === 0 ? "Studio" : `${n} bed`);
 export const percent = (part: number, whole: number) => (whole ? Math.round((part / whole) * 100) : 0);

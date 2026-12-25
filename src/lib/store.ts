@@ -2,7 +2,8 @@
 /** The browser's copy of what this person may see. The API decides everything; see src/server/actions.ts. */
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { canOpen, seesAllRecords } from "./config";
-import type { AiMode, Assistant, BoardCard, Call, Chat, Client, ClientKind, Company, Database, DealStage, Lead, LeadStage, Listing, Message, Pipeline, Source, Task, TaskStatus, Ticket, TicketStatus, User, ViewingStatus } from "./types";
+import type { Position } from "./place";
+import type { AiMode, Assistant, BoardCard, Call, Chat, Client, ClientKind, Company, Database, DealStage, Lead, LeadStage, Listing, Message, Office, Pipeline, Source, Task, TaskStatus, Ticket, TicketStatus, User, ViewingStatus } from "./types";
 
 type Snapshot = { data: Database | null; error: string };
 let snap: Snapshot = { data: null, error: "" };
@@ -177,6 +178,13 @@ export const actions = {
   saveTicket: (input: Pick<Ticket, "title" | "details" | "kind" | "priority" | "assigneeId"> & { id?: string }) => call("saveTicket", input),
   setTicketStatus: (id: string, status: TicketStatus) => call("setTicketStatus", { id, status }, (d) => ({ ...d, tickets: patch(d.tickets, id, { status }) })),
   commentTicket: (id: string, body: string) => call("commentTicket", { id, body }),
+  checkIn: (position: Position, note = "") => call("checkIn", { position, note }),
+  checkOut: (position: Position | null) => call("checkOut", { position }),
+  saveOffice: (input: Omit<Office, "id"> & { id?: string }) => call("saveOffice", input),
+  deleteOffice: (id: string) => call("deleteOffice", { id }),
+  setWorkStart: (workStart: string) => call("setWorkStart", { workStart }),
+  correctAttendance: (id: string, from: string, until: string) => call("correctAttendance", { id, from, until }),
+  deleteAttendance: (id: string) => call("deleteAttendance", { id }),
   saveUser: (input: UserInput) => call("saveUser", input),
   resetPassword: (id: string, password: string) => call("resetPassword", { id, password }),
   deactivateUser: (id: string, handTo: string) => call("deactivateUser", { id, handTo }),
@@ -200,7 +208,7 @@ export const actions = {
   aiCall: (clientId: string, goal: string) => call("aiCall", { clientId, goal }),
   endAiCall: (id: string) => call("endAiCall", { id }),
   logCall: (input: Pick<Call, "clientId" | "direction" | "channel" | "outcome" | "summary"> & { minutes: number }) => call("logCall", input),
-  saveCompany: (input: Company) => call("saveCompany", input),
+  saveCompany: (input: Omit<Company, "workStart">) => call("saveCompany", input),
   saveAssistant: (input: Assistant) => call("saveAssistant", input),
 };
 

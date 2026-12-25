@@ -191,7 +191,22 @@ export type Assistant = {
   knowledge: { id: string; question: string; answer: string }[];
 };
 
-export type Company = { name: string; orn: string; trn: string; phone: string; address: string; permitWarningDays: number; defaultCommission: number; defaultAgentShare: number };
+export type OfficeKind = "OFFICE" | "BRANCH";
+export type Office = { id: string; name: string; kind: OfficeKind; address: string; latitude: number; longitude: number; radiusM: number };
+/** `away`: metres to the nearest office. */
+export type Place = { latitude: number; longitude: number; away: number; near: string };
+export type Attendance = {
+  id: string; userId: string; inAt: number;
+  /** Empty: not at an office. */
+  inOffice: string; inPlace: Place | null; note: string;
+  outAt: number | null; outOffice: string; outPlace: Place | null;
+  /** Minutes after the start of the working day. */
+  late: number;
+  /** Forgot to check out. */
+  forgot: boolean; corrected: boolean;
+};
+
+export type Company = { /** "09:00", or empty. */ workStart: string; name: string; orn: string; trn: string; phone: string; address: string; permitWarningDays: number; defaultCommission: number; defaultAgentShare: number };
 
 export type Database = Workspace & {
   currentUserId: string;
@@ -218,6 +233,9 @@ export type Database = Workspace & {
   chats: Chat[];
   calls: Call[];
   activity: Activity[];
+  offices: Office[];
+  /** Today and who is still at work. Managers get everyone, others only themselves. */
+  present: Attendance[];
   /** Company totals for the reports, without any contents. */
   stats: { sentByAi: number; sentByPeople: number; missedCalls: Record<string, number> };
 };

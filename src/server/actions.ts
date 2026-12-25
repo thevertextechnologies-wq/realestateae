@@ -14,6 +14,7 @@ import { db } from "./db";
 import { refuse } from "./errors";
 import { dateOnly, isManager, toDate } from "./people";
 import { action, activeColleague, aiMode, allow, allowRecord, clock, colleague, day, email, found, id, manager, minutesSince, optionalDay, optionalEmail, owner, phone, purpose, required, role, share, source, stage, testOnly, text, today, whole, type Context } from "./action-kit";
+import { attendanceActions } from "./attendance";
 import { handOverWork, workspaceActions } from "./workspace";
 import { serverOnline, turnOff } from "./whatsapp/link";
 
@@ -27,7 +28,9 @@ const one = {
   /** People write only from their own number. */
   ownChat: async ({ tx, me }: Context, x: string) => {
     const chat = found(await tx.chat.findFirst({ where: { id: x, companyId: me.companyId }, include: { client: true } }));
-    return chat.userId === me.id ? chat : refuse("You can read this chat, but only its owner can reply from this number", 403);
+    if (chat.userId !== me.id) refuse("You can read this chat, but only its owner can reply from this number", 403);
+    if (me.whatsappNumber && chat.number !== me.whatsappNumber) refuse("This chat belongs to another WhatsApp number", 409);
+    return chat;
   },
 };
 
@@ -62,6 +65,7 @@ async function myPipeline({ tx, me }: Context, x: string) {
 const chatId = z.object({ chatId: id });
 export const actions = {
   ...workspaceActions,
+  ...attendanceActions,
 
   // ---------- Clients and leads ----------
   addClient: action(clientInput, async (v, ctx) => (await saveClient(v, ctx)).id),
@@ -121,7 +125,7 @@ export const actions = {
     const p = found(await tx.pipeline.findFirst({ where: { id: v.pipelineId, companyId: me.companyId, OR: [{ userId: null }, { userId: me.id }] } }));
     if (!p.active) refuse("Turn this pipeline on first");
     if (lead.client.noFollowUps) refuse("This client does not want follow-ups");
-    if (!lead.client.optIn && !(await tx.chat.findFirst({ where: { userId: me.id, clientId: lead.clientId, clientWrote: true } }))) refuse("This client has not agreed to WhatsApp messages");
+    if (!lead.client.optIn && !(await tx.chat.findFirst({ where: { userId: me.id, clientId: lead.clientId, clientWrote: true, ...(me.whatsappNumber ? { number: me.whatsappNumber } : {}) } }))) refuse("This client has not agreed to WhatsApp messages");
     if (!(await startFollowUp(tx, p, lead, true))) refuse("This client is in a pipeline already", 409);
   }),
   stopFollowUp: action(z.object({ id }), async (v, ctx) => {
@@ -354,7 +358,7 @@ export const actions = {
     const client = await saveClient({ name: v.name, kind: v.kind, language: v.language || "English", phone: sender.phone, email: "", nationality: "", agentId: me.id, notes: "Wrote on WhatsApp", optIn: false }, ctx);
     await tx.unknownSender.delete({ where: { id: sender.id } });
     // They wrote first, so we may answer.
-    return (await tx.chat.create({ data: { companyId: me.companyId, userId: me.id, clientId: client.id, clientWrote: true } })).id;
+    return (await tx.chat.create({ data: { companyId: me.companyId, userId: me.id, clientId: client.id, number: sender.number, clientWrote: true } })).id;
   }),
   hideSender: action(z.object({ id }), async (v, ctx) => { await ctx.tx.unknownSender.updateMany({ where: { id: v.id, userId: ctx.me.id }, data: { hidden: true, name: "" } }); }),
   setMyAi: action(z.object({ aiMode: aiMode.optional(), aiCalls: z.boolean().optional(), aiLive: z.boolean().optional(), aiRingSeconds: z.number().int().min(5).max(30).optional(), aiInstructions: z.string().trim().max(2000).optional() }), async (v, ctx) => { await ctx.tx.user.update({ where: { id: ctx.me.id }, data: v }); }),
@@ -362,11 +366,10 @@ export const actions = {
   // ---------- Chats ----------
   openChat: action(z.object({ clientId: id }), async (v, ctx) => {
     const client = await one.client(ctx, v.clientId);
-    const key = { userId: ctx.me.id, clientId: client.id };
-    const old = await ctx.tx.chat.findUnique({ where: { userId_clientId: key } });
-    if (old && ctx.me.whatsappNumber) return old.id;
-    if (!old) allowRecord(ctx.me, "/clients", client.agentId);
-    if (!ctx.me.whatsappNumber) refuse("Link your WhatsApp in Settings first");
+    const old = await ctx.tx.chat.findFirst({ where: { userId: ctx.me.id, clientId: client.id, number: ctx.me.whatsappNumber ?? "none" } });
+    if (old) return old.id;
+    allowRecord(ctx.me, "/clients", client.agentId);
+    const number = ctx.me.whatsappNumber ?? refuse("Link your WhatsApp in Settings first"), key = { userId: ctx.me.id, clientId: client.id, number };
     return (await ctx.tx.chat.create({ data: { ...key, companyId: ctx.me.companyId } })).id;
   }),
   readChat: action(chatId, async (v, ctx) => { await ctx.tx.chat.updateMany({ where: { id: v.chatId, userId: ctx.me.id }, data: { unread: 0 } }); }),
@@ -406,8 +409,9 @@ export const actions = {
   aiCall: action(z.object({ clientId: id, goal: text(500) }), async (v, ctx) => {
     const client = await one.client(ctx, v.clientId);
     // Like a chat: only clients this person works with, or already talks to.
-    if (!(await ctx.tx.chat.findUnique({ where: { userId_clientId: { userId: ctx.me.id, clientId: client.id } } }))) allowRecord(ctx.me, "/clients", client.agentId);
-    const chat = await ctx.tx.chat.upsert({ where: { userId_clientId: { userId: ctx.me.id, clientId: client.id } }, create: { companyId: ctx.me.companyId, userId: ctx.me.id, clientId: client.id }, update: {}, include: everything });
+    if (!(await ctx.tx.chat.findFirst({ where: { userId: ctx.me.id, clientId: client.id } }))) allowRecord(ctx.me, "/clients", client.agentId);
+    const number = ctx.me.whatsappNumber ?? refuse("Link your phone in Settings first"), key = { userId: ctx.me.id, clientId: client.id, number };
+    const chat = await ctx.tx.chat.upsert({ where: { userId_clientId_number: key }, create: { ...key, companyId: ctx.me.companyId }, update: {}, include: everything });
     const no = await whyNoCall(ctx.tx, chat);
     if (no) refuse(no);
     if (!(await serverOnline())) refuse("The WhatsApp server is not running, so the AI cannot call");

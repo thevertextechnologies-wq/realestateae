@@ -1,4 +1,5 @@
 /** Team chat, boards, tickets and the AI's memory. Same database rules as api.test.ts. */
+import { execSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import type { User } from "../src/generated/prisma/client";
@@ -6,7 +7,7 @@ import type { User } from "../src/generated/prisma/client";
 const url = process.env.TEST_DATABASE_URL ?? "";
 if (!/@(localhost|127\.0\.0\.1)[:/]/.test(url)) throw new Error("TEST_DATABASE_URL must be a local database: the tests delete everything in it");
 process.env.ELEVENLABS_TEXT = "off";
-process.env.DATABASE_URL = url; process.env.OPENROUTER_API_KEY = "test"; process.env.ELEVENLABS_API_KEY = "";
+process.env.DATABASE_URL = process.env.DIRECT_URL = url; process.env.OPENROUTER_API_KEY = "test"; process.env.ELEVENLABS_API_KEY = "";
 
 let db: typeof import("../src/server/db").db, actions: typeof import("../src/server/actions"), state: typeof import("../src/server/state"), ws: typeof import("../src/server/workspace");
 const u: Record<string, User> = {}, jobs: Promise<unknown>[] = [];
@@ -14,7 +15,7 @@ const run = async (who: string, name: string, input: object) => actions.runActio
 const see = async (who: string) => state.loadState(await db.user.findUniqueOrThrow({ where: { id: u[who].id } }));
 const card = (listId: string, more = {}) => ({ listId, title: "Card", details: "", assigneeId: null, dueOn: null, labels: [], checklist: [], ...more });
 
-before(async () => { db = (await import("../src/server/db")).db; actions = await import("../src/server/actions"); state = await import("../src/server/state"); ws = await import("../src/server/workspace"); });
+before(async () => { execSync("npx prisma migrate deploy", { stdio: "pipe", env: process.env }); db = (await import("../src/server/db")).db; actions = await import("../src/server/actions"); state = await import("../src/server/state"); ws = await import("../src/server/workspace"); });
 beforeEach(async () => {
   await db.$executeRawUnsafe(`TRUNCATE "Company", "RateLimit" CASCADE`);
   const assistant = { name: "Vera", instructions: "", greeting: "Hi", languages: ["English"], hoursFrom: "09:00", hoursTo: "18:00", when: "ALWAYS", handoverWords: "", mayBookViewings: true, maySendListings: true, voice: "", knowledge: [] };

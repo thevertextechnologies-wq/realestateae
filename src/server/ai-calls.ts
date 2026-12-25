@@ -13,13 +13,13 @@ const PER_DAY = 20, PER_CLIENT = 10;
 export const OPEN = { state: { not: "DONE" as const } };
 
 /** Why the AI cannot call this client now, or null. The user reads it. */
-export async function whyNoCall(tx: Tx, { user, client, clientWrote }: AgentChat): Promise<string | null> {
+export async function whyNoCall(tx: Tx, { id, user, client, clientWrote }: AgentChat): Promise<string | null> {
   if (!voiceReady()) return "The voice service is not set up";
   if (!user.whatsappLive) return "Link your phone in Settings first";
   if (!user.aiLive) return "Turn on live AI calls in Settings first";
   if (client.noFollowUps) return "This client does not want automatic calls";
   if (!client.optIn && !clientWrote) return "This client has not agreed to calls";
-  const now = Date.now(), wrote = await tx.message.findFirst({ where: { author: "CLIENT", at: { gt: new Date(now - DAY) }, chat: { userId: user.id, clientId: client.id } } });
+  const now = Date.now(), wrote = await tx.message.findFirst({ where: { author: "CLIENT", at: { gt: new Date(now - DAY) }, chatId: id } });
   if (!wrote && insideHours(now, CALL_HOURS) > now) return "The AI may only call between 9:00 and 18:00 in Dubai, unless the client wrote in the last 24 hours";
   const mine = { userId: user.id, byAi: true, direction: "OUT" as const }, today = { gte: new Date(fromDubai(isoDay(now), "00:00")) };
   if (await tx.call.findFirst({ where: { userId: user.id, clientId: client.id, ...OPEN } })) return "The AI is already calling this client";

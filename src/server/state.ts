@@ -3,6 +3,7 @@ import { canOpen } from "@/lib/config";
 import type { Assistant, Chat, Database, DealDocument, FollowUp, Message, PipelineStep, User as PublicUser } from "@/lib/types";
 import type { Chat as ChatRow, Message as MessageRow, User } from "@/generated/prisma/client";
 import { aiReady } from "./ai";
+import { loadPresent } from "./attendance";
 import { db } from "./db";
 import { refuse } from "./errors";
 import { dateOnly, isManager } from "./people";
@@ -23,9 +24,9 @@ const toMessage = (m: MessageRow & { voice: object | null }): Message => ({ voic
  * not even the owner or a manager. Only when someone has left does the owner see theirs.
  */
 export const ownTalks = (me: User) => (me.role === "OWNER" ? { companyId: me.companyId, OR: [{ userId: me.id }, { user: { active: false } }] } : { companyId: me.companyId, userId: me.id });
-/** The inbox shows the linked WhatsApp. After unlinking, the chats are kept but hidden until the phone is linked again. */
+/** The inbox shows only the chats of the number that is linked now. Those of another number are kept, but hidden until it is linked again. */
 const openChats = (me: User) => {
-  const mine = { companyId: me.companyId, userId: me.id, user: { whatsappNumber: { not: null } } };
+  const mine = { companyId: me.companyId, userId: me.id, number: me.whatsappNumber ?? "none" };
   return me.role === "OWNER" ? { OR: [mine, { companyId: me.companyId, user: { active: false } }] } : mine;
 };
 
@@ -36,10 +37,10 @@ export async function loadState(me: User): Promise<Database> {
   const own = ownTalks(me);
   const reports = may("/reports");
   const newest = { createdAt: "desc" } as const;
-  const [link, online, senders, company, users, clients, leads, listings, viewings, deals, tasks, chats, calls, activity, sent, missed, pipelines, followUps, workspace] = await Promise.all([
+  const [link, online, senders, company, users, clients, leads, listings, viewings, deals, tasks, chats, calls, activity, sent, missed, pipelines, followUps, workspace, attendance] = await Promise.all([
     db.whatsAppLink.findUnique({ where: { userId: me.id } }),
     serverOnline(),
-    db.unknownSender.findMany({ where: { userId: me.id, hidden: false, user: { whatsappNumber: { not: null } } }, orderBy: { at: "desc" }, take: 50 }),
+    db.unknownSender.findMany({ where: { userId: me.id, hidden: false, number: me.whatsappNumber ?? "none" }, orderBy: { at: "desc" }, take: 50 }),
     db.company.findUniqueOrThrow({ where: { id: companyId } }),
     db.user.findMany({ where: { companyId }, orderBy: { createdAt: "asc" } }),
     db.client.findMany({ where: mine, orderBy: newest }),
@@ -56,6 +57,7 @@ export async function loadState(me: User): Promise<Database> {
     may("/follow-ups") ? db.pipeline.findMany({ where: { companyId, OR: [{ userId: null }, { userId: me.id }] }, orderBy: { createdAt: "asc" } }) : [],
     may("/follow-ups") ? db.followUp.findMany({ where: me.role === "AGENT" ? { companyId, userId: me.id } : { companyId }, orderBy: { createdAt: "desc" }, take: 500, include: { pipeline: true } }) : [],
     loadWorkspace(me),
+    loadPresent(me),
   ]);
   // Chats and calls stay readable after a client moved to a colleague.
   const talking = [...chats, ...calls].map((x) => x.client).filter((c) => !clients.some((k) => k.id === c.id));
@@ -63,8 +65,9 @@ export async function loadState(me: User): Promise<Database> {
   const talksWith = new Set([...chats, ...calls].map((x) => x.clientId));
   return {
     ...workspace,
+    ...attendance,
     currentUserId: me.id,
-    company: { name: company.name, orn: company.orn, trn: company.trn, phone: company.phone, address: company.address, permitWarningDays: company.permitWarningDays, defaultCommission: company.defaultCommission, defaultAgentShare: company.defaultAgentShare },
+    company: { workStart: company.workStart, name: company.name, orn: company.orn, trn: company.trn, phone: company.phone, address: company.address, permitWarningDays: company.permitWarningDays, defaultCommission: company.defaultCommission, defaultAgentShare: company.defaultAgentShare },
     assistant: { ...(company.assistant as Assistant), instructions: (company.assistant as Partial<Assistant>).instructions ?? "" },
     myInstructions: me.aiInstructions,
     pipelines: pipelines.map((p) => ({ id: p.id, shared: !p.userId, name: p.name, trigger: p.trigger, prompt: p.prompt, steps: p.steps as PipelineStep[], hoursFrom: p.hoursFrom, hoursTo: p.hoursTo, active: p.active })),

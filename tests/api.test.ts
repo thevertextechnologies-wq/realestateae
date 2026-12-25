@@ -136,6 +136,7 @@ const chatFor = async (mode: string, extra = {}) => {
   const c = await run("agent", "addClient", client(u.agent.id, extra));
   await run("agent", "connectWhatsApp", { number: "+971500000001" });
   await run("agent", "setMyAi", { aiMode: mode, aiCalls: true });
+  u.agent = await s.db.user.findUniqueOrThrow({ where: { id: u.agent.id } });
   return run("agent", "openChat", { clientId: c });
 };
 test("chats: own number only, and no first message without permission", async () => {

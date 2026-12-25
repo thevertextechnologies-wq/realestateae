@@ -1,4 +1,5 @@
 /** The WhatsApp side without a real phone. Same database rules as api.test.ts. */
+import { execSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import type { User } from "../src/generated/prisma/client";
@@ -6,7 +7,7 @@ import type { User } from "../src/generated/prisma/client";
 const url = process.env.TEST_DATABASE_URL ?? "";
 if (!/@(localhost|127\.0\.0\.1)[:/]/.test(url)) throw new Error("TEST_DATABASE_URL must be a local database: the tests delete everything in it");
 process.env.ELEVENLABS_TEXT = "off";
-process.env.DATABASE_URL = url;
+process.env.DATABASE_URL = process.env.DIRECT_URL = url;
 process.env.WHATSAPP_SECRET = "a test secret with more than 32 characters";
 process.env.OPENROUTER_API_KEY = process.env.ELEVENLABS_API_KEY = "";
 
@@ -18,7 +19,7 @@ const arrive = (who: string, more: object = {}) => inbox.saveArrived(u[who].id, 
 const goLive = async (who: string, number: string) => { await run(who, "linkWhatsApp", { confirm: true }); return link.linked(u[who].id, number); };
 const addClient = (who: string, phone = "+971501112233") => run(who, "addClient", { name: "Sara Ali", phone, email: "", kind: "BUYER", nationality: "", language: "English", agentId: u[who].id, notes: "", optIn: false });
 
-before(async () => {
+before(async () => { execSync("npx prisma migrate deploy", { stdio: "pipe", env: process.env });
   db = (await import("../src/server/db")).db; keys = await import("../src/server/whatsapp/keys"); inbox = await import("../src/server/whatsapp/inbox"); outbox = await import("../src/server/whatsapp/outbox"); link = await import("../src/server/whatsapp/link"); actions = await import("../src/server/actions"); state = await import("../src/server/state");
 });
 beforeEach(async () => {
@@ -141,6 +142,45 @@ test("unlinking empties the inbox but keeps the data, and linking again brings t
   assert.equal(await db.message.count(), 1);
   await goLive("agent", "971500000001");
   assert.equal((await see("agent")).chats[0].id, chatId);
+});
+test("every number has its own chats", async () => {
+  await addClient("agent"); await goLive("agent", "971500000001");
+  const first = (await arrive("agent", { body: "to number one" }))!; await arrive("agent", { phone: "+971501119999" });
+  await run("agent", "sendMessage", { chatId: first.chatId, body: "waiting" });
+  await run("agent", "disconnectWhatsApp", {}); await link.unlinked(u.agent.id);
+  await goLive("agent", "971500000002");
+  let now = await see("agent");
+  assert.deepEqual([now.chats.length, now.senders.length, now.clients.length], [0, 0, 1]);
+  const me = await db.user.findUniqueOrThrow({ where: { id: u.agent.id } });
+  await assert.rejects(state.loadMessages(me, first.chatId), /not found/);
+  await assert.rejects(run("agent", "sendMessage", { chatId: first.chatId, body: "x" }), /another WhatsApp number/);
+  // Even a message that got stuck must not leave from the wrong number.
+  await db.message.updateMany({ where: { chatId: first.chatId, author: "PERSON" }, data: { delivery: "SENDING" } }); await outbox.releaseStuck(u.agent.id);
+  await db.message.updateMany({ where: { chatId: first.chatId, author: "PERSON" }, data: { delivery: "PENDING" } });
+  assert.equal((await outbox.nextMessages([u.agent.id])).length, 0);
+  const { unanswered } = await import("../src/server/answer");
+  assert.equal((await unanswered(u.agent.id, new Date(0))).length, 0);
+  const second = (await arrive("agent", { body: "to number two" }))!;
+  assert.notEqual(second.chatId, first.chatId);
+  await run("agent", "disconnectWhatsApp", {}); await link.unlinked(u.agent.id); await goLive("agent", "971500000001");
+  now = await see("agent");
+  assert.deepEqual([now.chats.map((c) => c.id), now.senders.length], [[first.chatId], 1]);
+});
+test("chats from before numbers were kept go only to the phone that knows them", async () => {
+  await addClient("agent"); await addClient("agent", "+971501112244"); await goLive("agent", "971500000001");
+  const a = (await arrive("agent", { waId: "OLD-A" }))!, b = (await arrive("agent", { phone: "+971501112244", waId: "OLD-B" }))!;
+  await run("agent", "disconnectWhatsApp", {}); await link.unlinked(u.agent.id);
+  await db.chat.updateMany({ data: { number: "" } });
+  const old = (phone: string, waId: string) => inbox.saveHistory(u.agent.id, [{ phone, name: "x", messages: [{ waId, fromMe: false, body: "Hello", at: new Date() }] }]);
+  // The other phone of the talk has the same message, but in a chat with someone else.
+  await goLive("agent", "971501112233"); await old("+971501112244", "OLD-A");
+  assert.ok(!(await see("agent")).chats.some((c) => [a.chatId, b.chatId].includes(c.id)));
+  await run("agent", "disconnectWhatsApp", {}); await link.unlinked(u.agent.id); await goLive("agent", "971500000001");
+  const early = (await arrive("agent", { body: "I am early" }))!;
+  await old("+971501112233", "OLD-A");
+  const chats = (await see("agent")).chats.map((c) => c.id);
+  assert.deepEqual(new Set(chats), new Set([early.chatId, b.chatId]));
+  assert.deepEqual((await db.message.findMany({ where: { chatId: early.chatId } })).length, 2);
 });
 test("missed calls, and a link that ends when someone leaves", async () => {
   await addClient("agent"); await goLive("agent", "971500000001"); await run("agent", "setMyAi", { aiCalls: true });

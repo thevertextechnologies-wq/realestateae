@@ -7,10 +7,11 @@ import { useNow, useVisible } from "@/lib/store";
 import type { LeadStage } from "@/lib/types";
 import { sectionColors, sectionOf } from "@/components/sections";
 import { BarTable, Card, Empty, PageHeader } from "@/components/ui";
+import { Today } from "./attendance";
 import { commission } from "./deals";
 
 export function DashboardView() {
-  const { me, leads, everyone: clients, chats, calls, viewings, deals, tasks, listings, users, company, activity, rooms, tickets, boards } = useVisible();
+  const { me, leads, everyone: clients, chats, calls, viewings, deals, tasks, listings, users, company, activity, rooms, tickets, boards, offices, present } = useVisible();
   const now = useNow(), today = isoDay(now);
   const may = (path: string) => canOpen(me.role, path);
   const nameOf = (id?: string) => clients.find((c) => c.id === id)?.name ?? "Client";
@@ -30,6 +31,7 @@ export function DashboardView() {
     ...tickets.filter((t) => t.assigneeId === me.id && t.status !== "CLOSED").map((t) => ({ key: t.id, href: "/tickets", text: `Ticket #${t.number}: ${t.title}`, note: `Open for ${ago(t.createdAt, now)}`, urgent: t.priority === "HIGH" })),
     ...boards.flatMap((b) => b.lists.slice(0, -1).flatMap((l) => l.cards.filter((c) => c.assigneeId === me.id && c.dueOn && c.dueOn <= today).map((c) => ({ key: c.id, href: "/boards", text: c.title, note: `${b.name}, ${c.dueOn! < today ? `was due ${day(c.dueOn)}` : "due today"}`, urgent: c.dueOn! < today })))),
     ...tasks.filter((t) => t.assigneeId === me.id && t.status !== "DONE" && t.dueOn && t.dueOn <= today).map((t) => ({ key: t.id, href: "/tasks", text: t.title, note: t.dueOn! < today ? `Was due ${day(t.dueOn)}` : "Due today", urgent: t.dueOn! < today })),
+    ...(offices.length && me.role !== "OWNER" && !present.some((a) => a.userId === me.id) ? [{ key: "check-in", href: "/attendance", text: "Check in", note: "You have not checked in today", urgent: false }] : []),
   ].sort((a, b) => Number(!!b.urgent) - Number(!!a.urgent));
 
   const open = deals.filter((d) => d.stage !== "COMPLETED");
@@ -46,6 +48,7 @@ export function DashboardView() {
       <dl className="mb-5 grid grid-cols-2 gap-4 lg:grid-cols-4">{stats.map(([label, value, note, href]) => (
         <div key={label} className={cn("relative rounded-3xl border border-t-4 border-navy/8 p-5 transition hover:shadow-lg", sectionColors[sectionOf(href)!.color].soft, sectionColors[sectionOf(href)!.color].edge)}><dt className="text-sm text-muted"><Link href={href} className="after:absolute after:inset-0 after:rounded-3xl">{label}</Link></dt><dd className="mt-1"><span className="block text-2xl font-bold">{value}</span><span className="text-sm text-muted">{note}</span></dd></div>
       ))}</dl>
+      {may("/team") && offices.length > 0 && <div className="mb-5"><Today /></div>}
       <div className="grid gap-5 lg:grid-cols-2">
         <Card title="Needs you" section="/dashboard">{!todo.length ? <Empty>All done.</Empty> : <ul className="max-h-96 divide-y divide-line overflow-y-auto">{todo.map((t) => (
           <li key={t.key}><Link href={t.href} className="flex items-center gap-3 py-2.5 text-sm hover:text-brand"><span aria-hidden className={cn("size-2 shrink-0 rounded-full", t.urgent ? "bg-brand" : "bg-gold")} /><span className="min-w-0 flex-1"><span className="block truncate font-semibold">{t.text}</span><span className="block truncate text-muted">{t.note}</span></span></Link></li>

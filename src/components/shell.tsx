@@ -3,7 +3,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, ty
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronDown, Compass, LogOut, Menu, Settings } from "lucide-react";
+import { ChevronDown, Compass, LogOut, Menu, Settings, TriangleAlert } from "lucide-react";
 import { APP_NAME, canOpen, roleLabels } from "@/lib/config";
 import { cn, isoDay } from "@/lib/format";
 import { currentUser, openFresh, refresh, request, useDb, useNow, useSnapshot, useVisible } from "@/lib/store";
@@ -46,8 +46,24 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       </header>
       <main className="mx-auto max-w-7xl px-3 pb-10 pt-6 sm:px-5 lg:px-6">
-        <Suspense fallback={<PageLoading />}>{ready ? <Guard>{children}</Guard> : error ? <Empty><p className="mb-4">{error}</p><Button variant="dark" onClick={() => refresh()}>Try again</Button></Empty> : <PageLoading />}</Suspense>
+        <Suspense fallback={<PageLoading />}>{ready ? <><LinkAlert /><Guard>{children}</Guard></> : error ? <Empty><p className="mb-4">{error}</p><Button variant="dark" onClick={() => refresh()}>Try again</Button></Empty> : <PageLoading />}</Suspense>
       </main>
+    </div>
+  );
+}
+
+/** Without a link the AI is silent, and nobody would notice. */
+function LinkAlert() {
+  const { me, link } = useVisible(), path = usePathname();
+  const { live, status } = me.whatsapp;
+  if (!canOpen(me.role, "/inbox") || path.startsWith("/settings")) return null;
+  const off = status !== "CONNECTED";
+  if (!off && (!live || link.serverOnline)) return null;
+  return (
+    <div role="status" className="mb-4 flex flex-wrap items-center gap-3 rounded-3xl bg-gold-soft px-4 py-3 text-sm text-ink ring-1 ring-gold/50">
+      <TriangleAlert size={18} aria-hidden className="shrink-0 text-gold-dark" />
+      <p className="min-w-52 flex-1"><b>{off ? "Your WhatsApp is not linked." : "The WhatsApp server is not running."}</b> The AI does not answer messages or calls now. {!off && "Start “start-whatsapp.cmd” on the office computer; what came in during the last two hours is then answered."}</p>
+      {off && <Link href="/settings" className={buttonClass("primary")}>Link now</Link>}
     </div>
   );
 }

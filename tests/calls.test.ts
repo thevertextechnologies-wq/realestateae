@@ -1,4 +1,5 @@
 /** Live calls without a phone and without the voice service. Same database rules as api.test.ts. */
+import { execSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { after, before, beforeEach, test } from "node:test";
@@ -6,7 +7,7 @@ import type { User } from "../src/generated/prisma/client";
 
 const url = process.env.TEST_DATABASE_URL ?? "";
 if (!/@(localhost|127\.0\.0\.1)[:/]/.test(url)) throw new Error("TEST_DATABASE_URL must be a local database: the tests delete everything in it");
-process.env.ELEVENLABS_TEXT = "off"; process.env.DATABASE_URL = url; process.env.OPENROUTER_API_KEY = "test"; process.env.ELEVENLABS_API_KEY = "test";
+process.env.ELEVENLABS_TEXT = "off"; process.env.DATABASE_URL = process.env.DIRECT_URL = url; process.env.OPENROUTER_API_KEY = "test"; process.env.ELEVENLABS_API_KEY = "test";
 
 let db: typeof import("../src/server/db").db, actions: typeof import("../src/server/actions"), state: typeof import("../src/server/state"), link: typeof import("../src/server/whatsapp/link"), inbox: typeof import("../src/server/whatsapp/inbox"), calls: typeof import("../src/server/whatsapp/calls"), fu: typeof import("../src/server/follow-up"), agent: typeof import("../src/server/agent"), voip: typeof import("baileys-voip");
 const u: Record<string, User> = {}, PHONE = "+971501112233";
@@ -50,7 +51,7 @@ let desk: ReturnType<typeof calls.callDesk>, phone: Manager, taken: string[] = [
 const plug = (who: string) => { phone = new Manager(); taken = []; missed = []; desk = calls.callDesk(voip, () => {}); desk.attach({ userId: u[who].id, manager: phone as never, phoneOf: async (j) => `+${j!.split("@")[0]}`, taken: (id) => { taken.push(id); } }, (id) => missed.push(id)); };
 const over = () => until(async () => (await db.call.count({ where: { state: { not: "DONE" } } })) === 0 && !desk.busy());
 
-before(async () => {
+before(async () => { execSync("npx prisma migrate deploy", { stdio: "pipe", env: process.env });
   db = (await import("../src/server/db")).db; actions = await import("../src/server/actions"); state = await import("../src/server/state"); link = await import("../src/server/whatsapp/link"); inbox = await import("../src/server/whatsapp/inbox"); calls = await import("../src/server/whatsapp/calls"); fu = await import("../src/server/follow-up"); agent = await import("../src/server/agent"); voip = await import("baileys-voip");
   globalThis.WebSocket = Voice as never;
   const later = setTimeout;

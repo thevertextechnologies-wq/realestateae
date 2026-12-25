@@ -57,7 +57,9 @@ const personIsHere = (chatId: string) => db.message.findFirst({ where: { chatId,
  */
 export async function unanswered(userId: string, since: Date, starting = true) {
   const from = new Date(Math.max(since.getTime(), Date.now() - 2 * 3_600_000));
-  const chats = await db.chat.findMany({ where: { userId, draft: null, clientWrote: true, lastMessageAt: { gte: from } }, include: { ...everything, messages: { where: { author: { not: "SYSTEM" } }, orderBy: { at: "desc" }, take: 1 } } });
+  const me = await db.user.findUnique({ where: { id: userId }, select: { whatsappNumber: true } });
+  if (!me?.whatsappNumber) return [];
+  const chats = await db.chat.findMany({ where: { userId, number: me.whatsappNumber, draft: null, clientWrote: true, lastMessageAt: { gte: from } }, include: { ...everything, messages: { where: { author: { not: "SYSTEM" } }, orderBy: { at: "desc" }, take: 1 } } });
   const found: { chatId: string; messageId: string }[] = [];
   for (const c of chats) {
     const last = c.messages[0];
@@ -102,8 +104,8 @@ export async function answerClient(chatId: string, messageId: string) {
     const result = await db.$transaction(async (tx) => {
       await lock(tx, start.companyId);
       const chat = await tx.chat.findUniqueOrThrow({ where: { id: chatId }, include: { ...everything, messages: { where: { author: { not: "SYSTEM" } }, orderBy: { at: "desc" }, take: 1 } } });
-      // Someone replied, wrote again, disconnected or switched the AI off while it was thinking.
-      if (chat.handover || modeOf(chat) === "OFF" || !chat.user.whatsappNumber || chat.messages[0]?.id !== messageId) return "SKIPPED" as const;
+      // Someone replied, wrote again, disconnected, linked another number or switched the AI off while it was thinking.
+      if (chat.handover || modeOf(chat) === "OFF" || chat.number !== chat.user.whatsappNumber || chat.messages[0]?.id !== messageId) return "SKIPPED" as const;
       const alone = sendsAlone(chat), at = new Date();
       if (answer.reply && alone) {
         await tx.message.create({ data: { chatId, author: "AI", body: answer.reply, at, delivery: toSend(chat.user), ...(spoken ? { voice: { create: spoken } } : {}) } });

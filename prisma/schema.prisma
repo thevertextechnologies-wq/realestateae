@@ -182,6 +182,10 @@ model Company {
   calls     Call[]
   activity  Activity[]
   aiRuns    AiRun[]
+  offices    Office[]
+  attendance Attendance[]
+  /// When the working day starts, "09:00". Empty: nobody is late.
+  workStart String @default("")
 }
 
 model User {
@@ -232,6 +236,7 @@ model User {
   calls        Call[]
   activity     Activity[]
   aiRuns       AiRun[]
+  attendance   Attendance[]
   link         WhatsAppLink?
   linkKeys     WhatsAppKey[]
   senders      UnknownSender[]
@@ -435,6 +440,8 @@ model Chat {
   user          User     @relation(fields: [userId], references: [id])
   clientId      String
   client        Client   @relation(fields: [clientId], references: [id])
+  /// The user's WhatsApp number this chat belongs to. Each number has its own chats. Empty: from before this was kept.
+  number        String   @default("")
   /// Empty: follow the user's own setting.
   aiMode        AiMode?
   /// Why the AI stepped back.
@@ -449,7 +456,7 @@ model Chat {
 
   messages Message[]
 
-  @@unique([userId, clientId])
+  @@unique([userId, clientId, number])
   @@index([companyId, lastMessageAt])
 }
 
@@ -625,9 +632,11 @@ model UnknownSender {
   phone  String
   name   String   @default("")
   hidden Boolean  @default(false)
+  /// The user's own number they wrote to.
+  number String   @default("")
   at     DateTime @default(now())
 
-  @@unique([userId, phone])
+  @@unique([userId, phone, number])
 }
 
 enum PipelineTrigger {
@@ -842,4 +851,50 @@ model Comment {
 
   @@index([cardId, at])
   @@index([ticketId, at])
+}
+
+enum OfficeKind {
+  OFFICE
+  BRANCH
+}
+
+/// A place where the team works. People check in within radiusM of it.
+model Office {
+  id        String     @id @default(cuid())
+  companyId String
+  company   Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name      String
+  kind      OfficeKind @default(OFFICE)
+  address   String     @default("")
+  latitude  Float
+  longitude Float
+  radiusM   Int        @default(100)
+  createdAt DateTime   @default(now())
+
+  @@index([companyId])
+}
+
+/// One stay at work. The place is saved only when someone checks in or out, never in between.
+model Attendance {
+  id        String    @id @default(cuid())
+  companyId String
+  company   Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User      @relation(fields: [userId], references: [id])
+  /// The start of the working day; empty for a second check-in on the same day.
+  workStart String    @default("")
+  inAt      DateTime  @default(now())
+  /// The name of the office, copied, so it stays when the office is deleted. Empty: somewhere else.
+  inOffice  String    @default("")
+  /// { latitude, longitude, away, near }: metres to the nearest office.
+  inPlace   Json?
+  /// Why someone checked in away from every office.
+  note      String    @default("")
+  outAt     DateTime?
+  outOffice String    @default("")
+  outPlace  Json?
+  corrected Boolean   @default(false)
+
+  @@index([companyId, inAt])
+  @@index([userId, inAt])
 }

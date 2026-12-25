@@ -1,4 +1,4 @@
-import type { AiMode, CallChannel, ClientKind, DealStage, LeadStage, ListingStatus, Priority, Role, Source, TaskStatus, TicketKind, TicketStatus, User, ViewingStatus } from "./types";
+import type { AiMode, CallChannel, ClientKind, DealStage, LeadStage, ListingStatus, OfficeKind, Priority, Role, Source, TaskStatus, TicketKind, TicketStatus, User, ViewingStatus } from "./types";
 
 export const APP_NAME = "Vertex Estate";
 
@@ -28,6 +28,7 @@ export const access: Record<string, Role[]> = {
   "/team-chat": ALL,
   "/boards": ALL,
   "/tickets": ALL,
+  "/attendance": ALL,
   "/team": MANAGERS,
   "/reports": [...MANAGERS, "ACCOUNTANT"],
   "/assistant": MANAGERS,
@@ -48,6 +49,7 @@ export const viewingLabels: Record<ViewingStatus, string> = { PLANNED: "Planned"
 export const taskLabels: Record<TaskStatus, string> = { TODO: "To do", DOING: "In progress", DONE: "Done" };
 export const ticketKinds: Record<TicketKind, string> = { IT: "Computer or CRM", CLIENT: "Client complaint", PROPERTY: "Property or maintenance", DOCUMENTS: "Documents", OTHER: "Other" };
 export const ticketLabels: Record<TicketStatus, string> = { OPEN: "Open", WORKING: "In progress", WAITING: "Waiting", CLOSED: "Closed" };
+export const officeKinds: Record<OfficeKind, string> = { OFFICE: "Main office", BRANCH: "Branch" };
 export const priorityLabels: Record<Priority, string> = { LOW: "Low", MEDIUM: "Medium", HIGH: "High" };
 export const aiModeLabels: Record<AiMode, string> = { OFF: "Off", SUGGEST: "Suggest", AUTO: "Auto" };
 export const aiModeHelp: Record<AiMode, string> = {

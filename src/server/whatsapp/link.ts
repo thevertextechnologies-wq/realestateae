@@ -30,7 +30,7 @@ export async function linked(userId: string, number: string): Promise<string | n
   const me = await db.user.findUniqueOrThrow({ where: { id: userId } });
   await db.user.update({ where: { id: userId }, data: { whatsappNumber: phone, whatsappLive: true, whatsappConnectedAt: me.whatsappLive && me.whatsappNumber === phone ? me.whatsappConnectedAt : new Date() } });
   // "The client wrote" from test mode is not a permission to write to a real person.
-  if (!me.whatsappLive) await db.chat.updateMany({ where: { userId, clientWrote: true, AND: [{ messages: { some: {} } }, { messages: { none: { author: "CLIENT", waId: { not: null } } } }] }, data: { clientWrote: false } });
+  if (!me.whatsappLive) await db.chat.updateMany({ where: { userId, number: phone, clientWrote: true, AND: [{ messages: { some: {} } }, { messages: { none: { author: "CLIENT", waId: { not: null } } } }] }, data: { clientWrote: false } });
   await setLink(userId, "CONNECTED");
   return null;
 }
@@ -38,6 +38,8 @@ export async function linked(userId: string, number: string): Promise<string | n
 export async function turnOff(tx: Tx, userId: string) {
   await tx.user.update({ where: { id: userId }, data: { whatsappNumber: null, whatsappConnectedAt: null, whatsappLive: false } });
   await tx.message.updateMany({ where: { chat: { userId }, delivery: { in: ["HELD", "PENDING"] } }, data: { delivery: "FAILED" } });
+  // An ordered call must not go out from the next number.
+  await tx.call.updateMany({ where: { userId, state: "WAITING" }, data: { state: "DONE", summary: "Not placed: WhatsApp was unlinked" } });
   await tx.whatsAppLink.updateMany({ where: { userId, status: { not: "OFF" } }, data: { status: "STOPPING", qr: null, problem: "" } });
 }
 /** The link is over: the login is deleted for good. */

@@ -1,4 +1,5 @@
 /** Follow-up pipelines and passwords. Same database rules as api.test.ts. */
+import { execSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import type { User } from "../src/generated/prisma/client";
@@ -8,7 +9,7 @@ import { insideHours, templates } from "../src/lib/pipeline";
 const url = process.env.TEST_DATABASE_URL ?? "";
 if (!/@(localhost|127\.0\.0\.1)[:/]/.test(url)) throw new Error("TEST_DATABASE_URL must be a local database: the tests delete everything in it");
 process.env.ELEVENLABS_TEXT = "off";
-process.env.DATABASE_URL = url;
+process.env.DATABASE_URL = process.env.DIRECT_URL = url;
 process.env.OPENROUTER_API_KEY = "test"; process.env.ELEVENLABS_API_KEY = "";
 
 let db: typeof import("../src/server/db").db, actions: typeof import("../src/server/actions"), fu: typeof import("../src/server/follow-up"), state: typeof import("../src/server/state"), inbox: typeof import("../src/server/whatsapp/inbox"), link: typeof import("../src/server/whatsapp/link"), outbox: typeof import("../src/server/whatsapp/outbox");
@@ -32,7 +33,7 @@ const all = () => db.followUp.findMany({ orderBy: { createdAt: "asc" } });
 const due = async () => { await db.followUp.updateMany({ data: { nextAt: new Date(Date.now() - 1000), sentAt: null } }); const f = await fu.dueFollowUp(u.agent.id); if (f) await fu.runFollowUp(f.id); return (await all())[0]; };
 const messages = () => db.message.findMany({ orderBy: { at: "asc" } });
 
-before(async () => {
+before(async () => { execSync("npx prisma migrate deploy", { stdio: "pipe", env: process.env });
   db = (await import("../src/server/db")).db; actions = await import("../src/server/actions"); fu = await import("../src/server/follow-up"); state = await import("../src/server/state"); inbox = await import("../src/server/whatsapp/inbox"); link = await import("../src/server/whatsapp/link"); outbox = await import("../src/server/whatsapp/outbox");
 });
 beforeEach(async () => {
@@ -100,7 +101,7 @@ test("a quiet client is reminded, a waiting one is not", async () => {
   await pipeline("agent", { trigger: "NO_REPLY" });
   await db.pipeline.updateMany({ data: { activeSince: new Date(Date.now() - 5 * 86_400_000) } });
   const a = await lead("agent"), b = await lead("agent"), old = new Date(Date.now() - 2 * 86_400_000);
-  for (const [x, last] of [[a, "PERSON"], [b, "CLIENT"]] as const) await db.chat.create({ data: { companyId: u.agent.companyId, userId: u.agent.id, clientId: x.clientId, clientWrote: true, lastMessageAt: old, messages: { create: [{ author: last, body: "x", at: old }] } } });
+  for (const [x, last] of [[a, "PERSON"], [b, "CLIENT"]] as const) await db.chat.create({ data: { companyId: u.agent.companyId, userId: u.agent.id, number: "+971500000001", clientId: x.clientId, clientWrote: true, lastMessageAt: old, messages: { create: [{ author: last, body: "x", at: old }] } } });
   assert.equal(await fu.enrol(u.agent.id), 1);
   assert.equal((await all())[0].leadId, a.id);
 });

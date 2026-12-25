@@ -37,14 +37,14 @@ export async function enrol(userId: string) {
   let started = 0;
   for (const p of mine) {
     const since = p.activeSince ?? p.createdAt, yesterday = new Date(Date.now() - DAY);
-    const wrote = { some: { userId, clientWrote: true } };
-    const when: Prisma.LeadWhereInput = p.trigger === "NEW_LEAD" ? { createdAt: { gte: since }, stage: { in: ["NEW", "CONTACTED"] }, client: { optIn: true, chats: { none: { userId, clientWrote: true } } } }
+    const from = { userId, number: me.whatsappNumber }, wrote = { some: { ...from, clientWrote: true } };
+    const when: Prisma.LeadWhereInput = p.trigger === "NEW_LEAD" ? { createdAt: { gte: since }, stage: { in: ["NEW", "CONTACTED"] }, client: { optIn: true, chats: { none: { ...from, clientWrote: true } } } }
       : p.trigger === "AFTER_VIEWING" ? { viewings: { some: { status: "DONE", startsAt: { gte: new Date(since.getTime() - DAY), lte: new Date() } } }, client: { OR: [{ optIn: true }, { chats: wrote }] } }
-      : { client: { chats: { some: { userId, lastMessageAt: { gte: since, lte: yesterday } } }, OR: [{ optIn: true }, { chats: wrote }] } };
+      : { client: { chats: { some: { ...from, lastMessageAt: { gte: since, lte: yesterday } } }, OR: [{ optIn: true }, { chats: wrote }] } };
     const leads = await db.lead.findMany({ where: { AND: [when, { companyId: me.companyId, agentId: userId, stage: { notIn: ["WON", "LOST"] }, followUps: { none: { pipelineId: p.id } }, client: { noFollowUps: false, followUps: { none: { status: "ACTIVE" } } } }] }, orderBy: { createdAt: "asc" }, take: 20 });
     for (const lead of leads) {
       if (p.trigger === "NO_REPLY") {
-        const last = await db.message.findFirst({ where: { author: { not: "SYSTEM" }, chat: { userId, clientId: lead.clientId } }, orderBy: { at: "desc" } });
+        const last = await db.message.findFirst({ where: { author: { not: "SYSTEM" }, chat: { ...from, clientId: lead.clientId } }, orderBy: { at: "desc" } });
         // A client who waits for us needs a person, not a reminder.
         if (!last || last.author === "CLIENT" || last.at > yesterday) continue;
       }
@@ -101,7 +101,8 @@ async function work(f: Row, byHand: boolean) {
     if (today >= DAILY_LIMIT) return later(f.id, fromDubai(addDays(isoDay(now), 1), pipeline.hoursFrom), "Waiting: today's limit is reached");
     if (last && last.sentAt!.getTime() > now - GAP) return later(f.id, last.sentAt!.getTime() + GAP, "");
   }
-  const chat: AgentChat = await db.chat.upsert({ where: { userId_clientId: { userId: user.id, clientId: client.id } }, create: { companyId: f.companyId, userId: user.id, clientId: client.id }, update: {}, include: everything });
+  const key = { userId: user.id, clientId: client.id, number: user.whatsappNumber };
+  const chat: AgentChat = await db.chat.upsert({ where: { userId_clientId_number: key }, create: { ...key, companyId: f.companyId }, update: {}, include: everything });
   if (!client.optIn && !chat.clientWrote) return end(f.id, "The client has not agreed to WhatsApp messages");
   if (modeOf(chat) === "OFF") return later(f.id, now + HOUR, "Waiting: the AI is off for this chat");
   if (chat.draft) return later(f.id, now + HOUR, "Waiting: a draft in this chat is not sent yet");
@@ -143,7 +144,7 @@ async function work(f: Row, byHand: boolean) {
     await lock(tx, f.companyId);
     // The client may have answered while the AI was writing.
     const fresh = await tx.chat.findUniqueOrThrow({ where: { id: chat.id }, include: everything });
-    if (!(await still(tx, f)) || fresh.client.noFollowUps || !fresh.user.whatsappNumber || modeOf(fresh) !== modeOf(chat)) return "SKIPPED" as const;
+    if (!(await still(tx, f)) || fresh.client.noFollowUps || fresh.number !== fresh.user.whatsappNumber || modeOf(fresh) !== modeOf(chat)) return "SKIPPED" as const;
     const at = new Date();
     if (!alone) {
       await tx.chat.update({ where: { id: chat.id }, data: { draft: answer.reply, lastMessageAt: at } });
