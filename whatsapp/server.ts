@@ -2,13 +2,19 @@
  * Links phones to the CRM. Start it with `npm run whatsapp` on a computer that is always on; only one may run.
  * It takes no connections from outside: the CRM and this server meet in the database.
  */
-import { existsSync } from "node:fs";
+import { appendFileSync, existsSync, statSync, truncateSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import type { WAMessage, WASocket, SignalDataTypeMap, AuthenticationState, WACallEvent } from "baileys";
+import type { WAMessage, WASocket, SignalDataTypeMap, AuthenticationState, BaileysEventMap, WACallEvent } from "baileys";
 
 if (existsSync(".env.local")) process.loadEnvFile(".env.local");
+const LOG = "whatsapp-server.log";
+try { if (statSync(LOG).size > 5_000_000) truncateSync(LOG); } catch { /* No log yet. */ }
 /** Only ids and states: never a number, a name or a message. */
-const say = (event: string, data: object = {}) => console.log(JSON.stringify({ at: new Date().toISOString(), log: "whatsapp", event, ...data }));
+const say = (event: string, data: object = {}) => {
+  const line = JSON.stringify({ at: new Date().toISOString(), log: "whatsapp", event, ...data });
+  console.log(line);
+  try { appendFileSync(LOG, `${line}\n`); } catch { /* The log must never stop the server. */ }
+};
 const reason = (e: unknown) => (e instanceof Error ? e.name : "error");
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
@@ -20,7 +26,7 @@ async function main() {
   const { db } = await import("../src/server/db");
   const { answerClient, speakMessage } = await import("../src/server/answer");
   const { forgetKeys, readKeys, writeKeys } = await import("../src/server/whatsapp/keys");
-  const { isKnown, saveAnsweredCall, saveArrived, saveDelivery, saveMissedCall } = await import("../src/server/whatsapp/inbox");
+  const { HISTORY, isKnown, saveAnsweredCall, saveArrived, saveDelivery, saveHistory, saveMissedCall } = await import("../src/server/whatsapp/inbox");
   const { claim, nextMessages, releaseStuck, setDelivery } = await import("../src/server/whatsapp/outbox");
   const { dropLease, holdLease, linked, setLink, unlinked } = await import("../src/server/whatsapp/link");
   const { dueFollowUp, enrol, runFollowUp } = await import("../src/server/follow-up");
@@ -84,6 +90,31 @@ async function main() {
     say(key.fromMe ? "sent from the phone" : "message", { user: s.userId, voice: !!sound });
     // After a long break, old questions are for a person.
     if (saved.answer && Date.now() - at.getTime() < 2 * 3_600_000) answerSoon(saved.chatId, saved.messageId);
+  }
+  /** The chats from before the phone was linked. WhatsApp sends them in parts, right after linking. */
+  async function oldChats(s: Session, { chats, contacts, messages, lidPnMappings }: BaileysEventMap["messaging-history.set"]) {
+    const number = new Map((lidPnMappings ?? []).map((x) => [x.lid, x.pn])), names = new Map<string, string>(), byChat = new Map<string, WAMessage[]>();
+    for (const c of contacts) for (const jid of [c.id, c.lid, c.phoneNumber]) if (jid && (c.name || c.notify)) names.set(jid, (c.name || c.notify)!);
+    for (const c of chats) if (c.id && c.name && !names.has(c.id)) names.set(c.id, c.name);
+    const oldest = Date.now() / 1000 - HISTORY.days * 86_400;
+    for (const m of messages) {
+      const jid = m.key.remoteJid;
+      if (jid && (isPnUser(jid) || isLidUser(jid)) && m.key.id && m.message && Number(m.messageTimestamp) > oldest) byChat.set(jid, [...(byChat.get(jid) ?? []), m]);
+    }
+    const time = (l: WAMessage[]) => Math.max(...l.map((m) => Number(m.messageTimestamp)));
+    let saved = 0;
+    for (const [jid, list] of [...byChat].sort((a, b) => time(b[1]) - time(a[1])).slice(0, HISTORY.chats)) {
+      if (s.ended) return;
+      const phone = await phoneOf(s, jid, number.get(jid), list[0].key.remoteJidAlt);
+      if (!phone) continue;
+      const rows = list.flatMap((m) => {
+        const found = contentOf(normalizeMessageContent(m.message));
+        return found ? [{ waId: m.key.id!, fromMe: !!m.key.fromMe, body: found.voice ? "Voice message (from before, listen to it on the phone)" : found.body, at: new Date(Number(m.messageTimestamp) * 1000) }] : [];
+      });
+      const name = names.get(jid) ?? names.get(`${phone.slice(1)}@s.whatsapp.net`) ?? list.find((m) => !m.key.fromMe && m.pushName)?.pushName ?? "";
+      try { if (await saveHistory(s.userId, { phone, name, messages: rows })) saved++; } catch (e) { say("old chat not saved", { user: s.userId, problem: reason(e) }); }
+    }
+    say("old chats", { user: s.userId, found: byChat.size, saved });
   }
   async function called(s: Session, c: WACallEvent) {
     if (c.isGroup) return;
@@ -169,7 +200,9 @@ async function main() {
     if (s.ended) return;
     const personal = (jid: string) => isPnUser(jid) || isLidUser(jid);
     const sock = makeWASocket({
-      auth, logger, markOnlineOnConnect: false, syncFullHistory: false, shouldSyncHistoryMessage: () => false,
+      auth, logger, markOnlineOnConnect: false, syncFullHistory: false,
+      // Not the whole history. Without any of it, WhatsApp links are unstable.
+      shouldSyncHistoryMessage: ({ syncType }) => syncType !== proto.HistorySync.HistorySyncType.FULL,
       // Groups, status and channels are none of the CRM's business.
       shouldIgnoreJid: (jid) => !personal(jid),
       getMessage: async (key) => { const m = key.id ? await db.message.findFirst({ where: { waId: key.id, chat: { userId } } }) : null; return m ? { conversation: m.body } : undefined; },
@@ -180,6 +213,9 @@ async function main() {
     const inOrder = (work: () => Promise<unknown>) => { queue = queue.then(async () => { if (!s.ended) await work(); }).catch((e) => say("not saved", { user: userId, problem: reason(e) })); };
     let saving = Promise.resolve();
     sock.ev.on("creds.update", () => { saving = saving.then(() => (s.ended ? undefined : auth.save())).catch((e) => say("login not saved", { user: userId, problem: reason(e) })); });
+    /** Apart from the queue, so new messages do not wait for hundreds of old ones. */
+    let past = Promise.resolve();
+    sock.ev.on("messaging-history.set", (h) => { past = past.then(() => oldChats(s, h)).catch((e) => say("old chats not saved", { user: userId, problem: reason(e) })); });
     sock.ev.on("messages.upsert", ({ messages }) => { for (const m of messages) if (m.key.remoteJid && personal(m.key.remoteJid)) inOrder(() => arrived(s, m)); });
     sock.ev.on("messages.update", (updates) => {
       for (const { key, update } of updates) if (key.fromMe && key.id && update.status != null) {
@@ -204,7 +240,7 @@ async function main() {
           sessions.delete(userId);
           await saving;
           const code = (lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode;
-          say("closed", { user: userId, code });
+          say("closed", { user: userId, code, why: lastDisconnect?.error?.message?.slice(0, 120) });
           if (code === DisconnectReason.loggedOut) return void (await unlinked(userId, "The phone ended the link. Scan the QR code to link it again."));
           if (code === DisconnectReason.forbidden) return void (await unlinked(userId, "WhatsApp refused this number. Check WhatsApp on the phone: the number may be blocked."));
           if (!auth.creds.me) { await forgetKeys(userId); return void (await setLink(userId, "OFF", { problem: "The QR code was not scanned in time. Please try again." })); }

@@ -154,3 +154,23 @@ test("what a WhatsApp message becomes", async () => {
   const page = Buffer.alloc(30); page.write("OggS"); page.writeBigUInt64LE(BigInt(144000), 6);
   assert.equal(opusSeconds(page), 3);
 });
+test("old chats come in when the phone is linked, and the AI stays careful there", async () => {
+  const day = 86_400_000, line = (n: number, fromMe: boolean, body: string) => ({ waId: `H${n}`, fromMe, body, at: new Date(Date.now() - n * day) });
+  const old = { phone: "+971501112233", name: "Sara", messages: [line(1, true, "Yes"), line(2, false, "Is it free?")] };
+  assert.equal(await inbox.saveHistory(u.agent.id, old), false); // not linked
+  await goLive("agent", "971500000001"); await run("agent", "setMyAi", { aiMode: "AUTO" });
+  // Only clients: a stranger is a name to add, and nothing they wrote is kept.
+  assert.equal(await inbox.saveHistory(u.agent.id, old), false);
+  assert.deepEqual([(await see("agent")).senders.map((x) => x.name), await db.message.count(), await db.client.count()], [["Sara"], 0, 0]);
+  await run("agent", "setAutoAdd", { on: true });
+  assert.equal(await inbox.saveHistory(u.agent.id, old), true); assert.equal(await inbox.saveHistory(u.agent.id, old), true);
+  const [chat] = await db.chat.findMany({ include: { messages: { orderBy: { at: "asc" } }, client: true } });
+  assert.deepEqual(chat.messages.map((m) => [m.author, m.body]), [["CLIENT", "Is it free?"], ["PERSON", "Yes"]]);
+  assert.deepEqual([chat.client.name, chat.aiMode, chat.clientWrote, chat.unread, chat.client.optIn], ["Sara", "SUGGEST", true, 0, false]);
+  assert.ok(Date.now() - chat.lastMessageAt.getTime() > 0.9 * day);
+  assert.equal((await see("agent2")).chats.length, 0); assert.equal((await see("owner")).chats.length, 0);
+  // A client from the CRM keeps the user's own AI setting.
+  await run("agent", "setAutoAdd", { on: false }); await addClient("agent", "+971501112244");
+  assert.equal(await inbox.saveHistory(u.agent.id, { ...old, phone: "+971501112244" }), true);
+  assert.equal((await db.chat.findFirstOrThrow({ where: { client: { phone: "+971501112244" } } })).aiMode, null);
+});

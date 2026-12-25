@@ -51,6 +51,31 @@ export async function saveArrived(userId: string, m: Arrived): Promise<{ chatId:
   });
 }
 
+/** How far back old chats are brought in when a phone is linked. */
+export const HISTORY = { days: 90, chats: 200, messages: 50 };
+export type OldChat = { phone: string; name: string; messages: { waId: string; fromMe: boolean; body: string; at: Date }[] };
+/** One chat from before the phone was linked. Nobody answers these messages; a stranger's are not kept. */
+export async function saveHistory(userId: string, old: OldChat) {
+  const phone = cleanPhone(old.phone), messages = [...old.messages].sort((a, b) => a.at.getTime() - b.at.getTime()).slice(-HISTORY.messages), last = messages.at(-1);
+  if (!phone || !last) return false;
+  return inCompany(userId, async (tx) => {
+    const me = await tx.user.findUniqueOrThrow({ where: { id: userId } }), label = old.name.trim().slice(0, 100);
+    if (!me.whatsappLive || phone === me.whatsappNumber) return false;
+    const known = await tx.client.findUnique({ where: { companyId_phone: { companyId: me.companyId, phone } } }), wrote = messages.some((m) => !m.fromMe);
+    if (!known && !(me.whatsappAutoAdd && canOpen(me.role, "/clients"))) {
+      if (wrote) await tx.unknownSender.upsert({ where: { userId_phone: { userId, phone } }, create: { userId, phone, name: label, at: last.at }, update: label ? { name: label } : {} });
+      return false;
+    }
+    const client = known ?? await tx.client.create({ data: { companyId: me.companyId, agentId: me.id, name: label.length > 1 ? label : phone, phone, kind: "BUYER", notes: "Added by itself: an old WhatsApp chat" } });
+    const chat = await chatOf(tx, me, client.id);
+    await tx.message.createMany({ data: messages.map((m) => ({ chatId: chat.id, waId: m.waId, author: m.fromMe ? "PERSON" as const : "CLIENT" as const, body: m.body, at: m.at, delivery: m.fromMe ? "SENT" as const : null })), skipDuplicates: true });
+    const newest = await tx.message.findFirst({ where: { chatId: chat.id }, orderBy: { at: "desc" } });
+    // Old chats may be private ones, so the AI does not answer there by itself until the user wants it.
+    await tx.chat.update({ where: { id: chat.id }, data: { lastMessageAt: newest!.at, ...(wrote ? { clientWrote: true } : {}), ...(known ? {} : { aiMode: me.aiMode === "OFF" ? "OFF" as const : "SUGGEST" as const }) } });
+    return true;
+  });
+}
+
 /** Returns the message that still needs its sound. */
 export async function saveMissedCall(userId: string, number: string, fresh: boolean): Promise<string | null> {
   const phone = cleanPhone(number);

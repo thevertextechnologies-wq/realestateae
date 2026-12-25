@@ -15,7 +15,7 @@ const Note = ({ children }: { children: ReactNode }) => <p className="text-cente
 
 const steps: Step[] = [
   { path: "/dashboard", target: "nav-/dashboard", title: "Your dashboard", text: "Start here every day. \"Needs you\" lists what is waiting: clients to answer, new leads, permits that end soon and tasks." },
-  { path: "/settings", target: "whatsapp", title: "WhatsApp 1: link your phone", text: "Everyone links their own number, the owner too. Press Link my phone and scan the QR code, like WhatsApp Web. Your phone keeps working, and private chats never come here." },
+  { path: "/settings", target: "whatsapp", title: "WhatsApp 1: link your phone", text: "Everyone links their own number, the owner too. Press Link my phone, choose all chats or only those with clients, and scan the QR code, like WhatsApp Web. Your phone keeps working." },
   { path: "/settings", target: "ai", title: "WhatsApp 2: choose how the AI helps", text: "Off: only you write. Suggest: the AI writes a draft and you send it. Auto: the AI answers by itself. You can change this for each chat too." },
   { path: "/inbox", target: "chats", title: "WhatsApp 3: your chats", text: "Your conversations with CRM clients are on the left. A dot means unread, and \"Needs a person\" means the AI stopped and waits for you. Only you can read your chats, not even the owner or a manager." },
   { path: "/inbox", target: "new-chat", title: "WhatsApp 4: write to a client", text: "Start a chat with a client from the CRM. The first message needs the client's permission, which you tick in their profile. This protects your number from being blocked.", example: <><Client>Do you have a 2-bedroom in Marina?</Client><Ai>Yes, one at AED 2,450,000. Would you like to see it?</Ai></> },

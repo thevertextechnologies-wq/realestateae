@@ -60,8 +60,11 @@ npm run whatsapp
 On Windows, double-click `start-whatsapp.cmd` instead: it also starts again after a problem.
 
 It needs `DATABASE_URL`, `WHATSAPP_SECRET`, `OPENROUTER_API_KEY` and `ELEVENLABS_API_KEY` in `.env.local`. Then each user opens
-Settings in the CRM, presses "Link my phone" and scans the code in WhatsApp under Linked devices. Only one server can run at a
+Settings in the CRM, presses "Link my phone", chooses which chats come in, and scans the code in WhatsApp under Linked devices. Only one server can run at a
 time. When it is off, nothing arrives and nothing is sent; what clients wrote meanwhile comes in when it starts again.
+
+This also holds for the CRM on Vercel: the QR code always comes from this server, so it only shows while the server runs. What
+happened is in `whatsapp-server.log`, without names, numbers or messages.
 
 It asks the database for work every 2 seconds, so a free Neon database does not get to sleep. Check its monthly hours before
 you leave the server on day and night.
@@ -109,8 +112,9 @@ TEST_DATABASE_URL=postgresql://user:pass@localhost:5432/crm_test npm test
 
 - **WhatsApp**: every user links their own number with a QR code (Baileys), without the Meta API. It is unofficial, and
   WhatsApp may block a number. So the AI only answers, there are no bulk messages, and we never write first without permission.
-- **Privacy**: a linked phone delivers private chats too. Only chats with CRM clients are saved. From anyone else only the
-  number and name are kept, for "New numbers", and only that user sees them. Groups are ignored.
+- **Privacy**: a linked phone delivers private chats too. When linking, the user chooses: only chats with CRM clients (from anyone
+  else only the number and name are kept, for "New numbers"), or all chats, for a business number. Then everyone from the last 90
+  days becomes a client with up to 50 old messages, and in old chats the AI only suggests. Groups are always ignored.
 - **Chats belong to one user**: nobody else can read them, not even the owner or a manager. That also covers calls, voice messages and
   the AI log. Only after someone is deactivated can the owner read their client chats.
 - **Inside the company**: only the people in a team chat can read it. Tickets are for the writer, the worker and managers.
