@@ -5,12 +5,13 @@ import { runAgent, type AgentChat } from "./agent";
 import { redact } from "./ai";
 import { startRun } from "./ai-log";
 import { db, type Tx } from "./db";
+import { clientAnswered, personWrote } from "./follow-up-rules";
 import { listen, speak, voiceReady } from "./voice";
 
 /** The text of a voice message until it is written down. */
 export const VOICE = "Voice message";
 export type Sound = { mime: string; data: Uint8Array<ArrayBuffer> };
-const modeOf = (chat: AgentChat) => chat.aiMode ?? chat.user.aiMode;
+export const modeOf = (chat: AgentChat) => chat.aiMode ?? chat.user.aiMode;
 /** The AI may send by itself; otherwise it only writes a draft. */
 function sendsAlone(chat: AgentChat) {
   const a = chat.company.assistant as Assistant;
@@ -18,7 +19,7 @@ function sendsAlone(chat: AgentChat) {
   const working = a.hoursFrom <= a.hoursTo ? now >= a.hoursFrom && now < a.hoursTo : now >= a.hoursFrom || now < a.hoursTo;
   return modeOf(chat) === "AUTO" && !(a.when === "AFTER_HOURS" && working);
 }
-const everything = { client: true, user: true, company: true } as const;
+export const everything = { client: true, user: true, company: true } as const;
 export const lock = (tx: Tx, companyId: string) => tx.$queryRaw`SELECT "id" FROM "Company" WHERE "id" = ${companyId} FOR UPDATE`;
 
 /** On a linked phone a message still has to be sent; in test mode it is done. */
@@ -29,6 +30,7 @@ type FromPhone = { waId?: string; at?: Date };
 export async function receive(tx: Tx, chatId: string, body: string, sound?: Sound, { waId, at = new Date() }: FromPhone = {}) {
   const message = await tx.message.create({ data: { chatId, author: "CLIENT", body, at, waId, ...(sound ? { voice: { create: sound } } : {}) } });
   await tx.chat.update({ where: { id: chatId }, data: { clientWrote: true, lastMessageAt: at, draft: null, unread: { increment: 1 } } });
+  await clientAnswered(tx, (await tx.chat.findUniqueOrThrow({ where: { id: chatId } })).clientId, body);
   return message.id;
 }
 
@@ -37,9 +39,13 @@ export async function personReplied(tx: Tx, chat: AgentChat, body: string, { waI
   const message = await tx.message.create({ data: { chatId: chat.id, author: "PERSON", body, at, waId, delivery, ...(sound ? { voice: { create: sound } } : {}) } });
   // The AI must not talk over a person: it stays quiet here until it is given the chat back.
   await tx.chat.update({ where: { id: chat.id }, data: { draft: null, unread: 0, lastMessageAt: at, handover: modeOf(chat) === "AUTO" ? (chat.handover ?? "you replied yourself") : null } });
+  await personWrote(tx, chat.userId, chat.clientId);
   for (const lead of await tx.lead.findMany({ where: { clientId: chat.clientId, agentId: chat.userId, stage: "NEW" } })) await tx.lead.update({ where: { id: lead.id }, data: { stage: "CONTACTED", firstReplyMinutes: Math.max(1, Math.round((Date.now() - lead.createdAt.getTime()) / 60_000)) } });
   return message.id;
 }
+
+/** What was said last. On a real phone, what was only played in test mode does not count. */
+export const historyOf = async (chat: AgentChat) => (await db.message.findMany({ where: { chatId: chat.id, author: { not: "SYSTEM" }, ...(chat.user.whatsappLive ? { OR: [{ waId: { not: null } }, { delivery: { not: null } }] } : {}) }, orderBy: { at: "desc" }, take: 14 })).reverse();
 
 /** Runs after the message is saved, so nobody waits for it. */
 export async function answerClient(chatId: string, messageId: string) {
@@ -66,8 +72,7 @@ export async function answerClient(chatId: string, messageId: string) {
     }
     if (!on) return await run.end("SKIPPED", { reason: "The AI is off or paused in this chat. It only wrote down the voice message." });
 
-    // On a real phone, what was only played in test mode does not count.
-    const history = (await db.message.findMany({ where: { chatId, author: { not: "SYSTEM" }, ...(start.user.whatsappLive ? { OR: [{ waId: { not: null } }, { delivery: { not: null } }] } : {}) }, orderBy: { at: "desc" }, take: 14 })).reverse();
+    const history = await historyOf(start);
     const answer = words ? await runAgent(start, history, run, { voice: !!heard, alone: sendsAlone(start) }) : { reply: "", handover: "a voice message could not be understood", failed: true };
     const spoken = heard && answer.reply && start.user.aiCalls && sendsAlone(start) ? await speak(answer.reply, (start.company.assistant as Assistant).voice, run) : null;
 
@@ -108,6 +113,7 @@ export async function missedCall(tx: Tx, chat: AgentChat, fresh = true): Promise
   await tx.call.create({ data: { companyId: chat.companyId, clientId: chat.clientId, userId: chat.userId, direction: "IN", channel: "WHATSAPP", outcome: "MISSED", at } });
   await tx.message.create({ data: { chatId: chat.id, author: "SYSTEM", body: "Missed WhatsApp call", at } });
   await tx.chat.update({ where: { id: chat.id }, data: { lastMessageAt: at, clientWrote: true, unread: { increment: 1 } } });
+  await clientAnswered(tx, chat.clientId);
   if (!user.aiCalls || !fresh) return null;
   const next = sendsAlone(chat) && !chat.handover ? "Send me a voice message here, or write, and I will help you now." : `Please send a voice message here, or write, and ${agent} will get back to you.`;
   const body = `Hello, this is ${assistant.name}, the AI assistant at ${company.name}. Sorry, ${agent} missed your call. ${next}`;

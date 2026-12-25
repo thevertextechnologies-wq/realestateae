@@ -1,4 +1,4 @@
-import { BarChart3, Bot, Building2, CalendarDays, Contact, Handshake, KanbanSquare, LayoutDashboard, MessageCircle, Phone, ScrollText, Settings, Target, Users, type LucideIcon } from "lucide-react";
+import { BarChart3, Bot, Building2, CalendarDays, Contact, Handshake, KanbanSquare, LayoutDashboard, MessageCircle, Phone, Repeat, ScrollText, Settings, Target, Users, type LucideIcon } from "lucide-react";
 
 /** Every section has its own colour, the same in the menu, the page title and its cards. */
 export const sectionColors = {
@@ -17,6 +17,7 @@ export const navigation: { title: string; items: Section[] }[] = [
   { title: "WhatsApp", items: [
     { href: "/inbox", label: "Chats", icon: MessageCircle, color: "green" },
     { href: "/calls", label: "Calls", icon: Phone, color: "teal" },
+    { href: "/follow-ups", label: "AI follow-ups", icon: Repeat, color: "violet" },
   ] },
   { title: "Sales", items: [
     { href: "/leads", label: "Leads", icon: Target, color: "red" },

@@ -8,6 +8,7 @@ import { ago, bedsLabel, cn, dateTime, day, isoDay, money, shortMoney } from "@/
 import { actions, useNow, useVisible } from "@/lib/store";
 import type { Lead, LeadStage } from "@/lib/types";
 import { attempt, Avatar, Badge, Button, Card, Empty, Fact, Options, PageHeader, SearchBox, Segmented, Select, TextButton, type Tone } from "@/components/ui";
+import { FollowUpCard } from "./pipelines";
 import { DealModal, LeadModal, ViewingModal } from "./forms";
 
 export const stageTones: Record<LeadStage, Tone> = { NEW: "red", CONTACTED: "blue", VIEWING: "violet", OFFER: "gold", WON: "green", LOST: "grey" };
@@ -126,6 +127,7 @@ export function LeadView() {
           {lead.notes && <p className="mt-4 whitespace-pre-wrap text-sm">{lead.notes}</p>}
         </Card>
         <div className="space-y-5">
+          <FollowUpCard lead={lead} />
           <Card title="Matching listings" section="/listings">
             {!matches.length ? <Empty>Nothing published fits the budget and bedrooms.</Empty> : <ul className="divide-y divide-line">{matches.slice(0, 5).map((l) => (
               <li key={l.id} className="flex items-center justify-between gap-3 py-2.5 text-sm"><Link href={`/listings/${l.id}`} className="min-w-0 hover:text-brand"><span className="block truncate font-semibold">{l.title}</span><span className="text-muted">{l.area}, {bedsLabel(l.beds)}</span></Link><span className="whitespace-nowrap tabular-nums">{shortMoney(l.price)}</span></li>

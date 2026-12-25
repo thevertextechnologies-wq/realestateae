@@ -19,6 +19,7 @@ export const access: Record<string, Role[]> = {
   "/inbox": ALL,
   "/calls": ALL,
   "/leads": [...MANAGERS, "AGENT"],
+  "/follow-ups": [...MANAGERS, "AGENT"],
   "/clients": [...MANAGERS, "AGENT", "COORDINATOR"],
   "/listings": [...MANAGERS, "AGENT", "COORDINATOR"],
   "/viewings": [...MANAGERS, "AGENT", "COORDINATOR"],

@@ -1,6 +1,6 @@
 /** What one person may see, in the shapes of src/lib/types.ts. */
 import { canOpen } from "@/lib/config";
-import type { Assistant, Chat, Database, DealDocument, Message, User as PublicUser } from "@/lib/types";
+import type { Assistant, Chat, Database, DealDocument, FollowUp, Message, PipelineStep, User as PublicUser } from "@/lib/types";
 import type { Chat as ChatRow, Message as MessageRow, User } from "@/generated/prisma/client";
 import { db } from "./db";
 import { refuse } from "./errors";
@@ -31,7 +31,7 @@ export async function loadState(me: User): Promise<Database> {
   const own = ownTalks(me);
   const reports = may("/reports");
   const newest = { createdAt: "desc" } as const;
-  const [link, online, senders, company, users, clients, leads, listings, viewings, deals, tasks, chats, calls, activity, sent, missed] = await Promise.all([
+  const [link, online, senders, company, users, clients, leads, listings, viewings, deals, tasks, chats, calls, activity, sent, missed, pipelines, followUps] = await Promise.all([
     db.whatsAppLink.findUnique({ where: { userId: me.id } }),
     serverOnline(),
     db.unknownSender.findMany({ where: { userId: me.id, hidden: false }, orderBy: { at: "desc" }, take: 50 }),
@@ -48,6 +48,8 @@ export async function loadState(me: User): Promise<Database> {
     isManager(me) ? db.activity.findMany({ where: { companyId }, orderBy: { at: "desc" }, take: 30 }) : [],
     reports ? db.message.groupBy({ by: ["author"], where: { chat: { companyId } }, _count: true }) : [],
     reports ? db.call.groupBy({ by: ["userId"], where: { companyId, outcome: "MISSED" }, _count: true }) : [],
+    may("/follow-ups") ? db.pipeline.findMany({ where: { companyId, OR: [{ userId: null }, { userId: me.id }] }, orderBy: { createdAt: "asc" } }) : [],
+    may("/follow-ups") ? db.followUp.findMany({ where: me.role === "AGENT" ? { companyId, userId: me.id } : { companyId }, orderBy: { createdAt: "desc" }, take: 500, include: { pipeline: true } }) : [],
   ]);
   // Chats and calls stay readable after a client moved to a colleague.
   const talking = [...chats, ...calls].map((x) => x.client).filter((c) => !clients.some((k) => k.id === c.id));
@@ -56,7 +58,11 @@ export async function loadState(me: User): Promise<Database> {
   return {
     currentUserId: me.id,
     company: { name: company.name, orn: company.orn, trn: company.trn, phone: company.phone, address: company.address, permitWarningDays: company.permitWarningDays, defaultCommission: company.defaultCommission, defaultAgentShare: company.defaultAgentShare },
-    assistant: company.assistant as Assistant,
+    assistant: { ...(company.assistant as Assistant), instructions: (company.assistant as Partial<Assistant>).instructions ?? "" },
+    myInstructions: me.aiInstructions,
+    pipelines: pipelines.map((p) => ({ id: p.id, shared: !p.userId, name: p.name, trigger: p.trigger, prompt: p.prompt, steps: p.steps as PipelineStep[], hoursFrom: p.hoursFrom, hoursTo: p.hoursTo, active: p.active })),
+    // Where each lead stands. What was written stays in the chat.
+    followUps: followUps.map((f) => ({ id: f.id, pipelineId: f.pipelineId, pipeline: f.pipeline.name, steps: (f.pipeline.steps as PipelineStep[]).length, leadId: f.leadId, clientId: f.clientId, userId: f.userId, step: f.step, status: f.status, reason: f.reason, nextAt: f.nextAt.getTime(), busy: !!f.busyUntil && f.busyUntil.getTime() > Date.now(), log: f.log as FollowUp["log"], createdAt: f.createdAt.getTime() })),
     link: { status: link?.status ?? "OFF", qr: link?.status === "SCAN" ? link.qr : null, problem: link?.problem ?? "", serverOnline: online, autoAdd: me.whatsappAutoAdd },
     senders: senders.map((x) => ({ id: x.id, phone: x.phone, name: x.name, at: x.at.getTime() })),
     aiReady: !!process.env.OPENROUTER_API_KEY,
@@ -65,7 +71,7 @@ export async function loadState(me: User): Promise<Database> {
     clients: known.map((c) => {
       // The accountant needs names on deals, not the clients' private details.
       const hide = !may("/clients") && !talksWith.has(c.id);
-      return { id: c.id, name: c.name, phone: hide ? "" : c.phone, email: hide ? "" : c.email, kind: c.kind, nationality: hide ? "" : c.nationality, language: c.language, agentId: c.agentId, notes: hide ? "" : c.notes, optIn: c.optIn, createdAt: c.createdAt.getTime() };
+      return { id: c.id, name: c.name, phone: hide ? "" : c.phone, email: hide ? "" : c.email, kind: c.kind, nationality: hide ? "" : c.nationality, language: c.language, agentId: c.agentId, notes: hide ? "" : c.notes, optIn: c.optIn, noFollowUps: c.noFollowUps, createdAt: c.createdAt.getTime() };
     }),
     leads: leads.map((l) => ({ id: l.id, clientId: l.clientId, agentId: l.agentId, stage: l.stage, source: l.source, purpose: l.purpose, area: l.area, propertyType: l.propertyType, beds: l.beds, budget: l.budget, listingId: l.listingId, followUpOn: dateOnly(l.followUpOn), notes: may("/leads") ? l.notes : "", createdAt: l.createdAt.getTime(), firstReplyMinutes: l.firstReplyMinutes })),
     listings: listings.map((l) => ({ id: l.id, ref: l.ref, title: l.title, purpose: l.purpose, propertyType: l.propertyType, area: l.area, building: l.building, beds: l.beds, baths: l.baths, sizeSqft: l.sizeSqft, price: l.price, offPlan: l.offPlan, handover: dateOnly(l.handover) ?? "", permitNumber: l.permitNumber, permitExpiry: dateOnly(l.permitExpiry) ?? "", portals: l.portals, status: l.status, agentId: l.agentId, ownerId: l.ownerId, description: l.description, createdAt: l.createdAt.getTime() })),

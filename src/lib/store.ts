@@ -2,7 +2,7 @@
 /** The browser's copy of what this person may see. The API decides everything; see src/server/actions.ts. */
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { canOpen, seesAllRecords } from "./config";
-import type { AiMode, Assistant, Call, Chat, Client, ClientKind, Company, Database, DealStage, Lead, LeadStage, Listing, Message, Source, Task, TaskStatus, User, ViewingStatus } from "./types";
+import type { AiMode, Assistant, Call, Chat, Client, ClientKind, Company, Database, DealStage, Lead, LeadStage, Listing, Message, Pipeline, Source, Task, TaskStatus, User, ViewingStatus } from "./types";
 
 type Snapshot = { data: Database | null; error: string };
 let snap: Snapshot = { data: null, error: "" };
@@ -121,6 +121,7 @@ export function useMessages(chat: Chat) {
 const patch = <T extends { id: string }>(rows: T[], id: string, change: NoInfer<Partial<T>>) => rows.map((r) => (r.id === id ? { ...r, ...change } : r));
 export type ClientInput = Omit<Client, "id" | "createdAt">;
 export type LeadInput = Omit<Lead, "id" | "createdAt" | "firstReplyMinutes" | "stage" | "clientId"> & { id?: string; clientId?: string; newClient?: { name: string; phone: string; optIn: boolean } };
+export type PipelineInput = Omit<Pipeline, "id" | "active"> & { id?: string };
 export type ListingInput = Omit<Listing, "id" | "ref" | "createdAt" | "status" | "portals"> & { id?: string };
 export type UserInput = Pick<User, "name" | "email" | "phone" | "role" | "jobTitle" | "brn" | "brnExpiry"> & { id?: string; password?: string };
 
@@ -128,6 +129,12 @@ export const actions = {
   saveClient: (input: ClientInput, id?: string) => call(id ? "updateClient" : "addClient", { ...input, id }),
   saveLead: (input: LeadInput) => call("saveLead", input),
   moveLead: (id: string, stage: LeadStage) => call("moveLead", { id, stage }, (d) => ({ ...d, leads: patch(d.leads, id, { stage }) })),
+  savePipeline: (input: PipelineInput) => call("savePipeline", input),
+  setPipelineActive: (id: string, active: boolean) => call("setPipelineActive", { id, active }, (d) => ({ ...d, pipelines: patch(d.pipelines, id, { active }) })),
+  deletePipeline: (id: string) => call("deletePipeline", { id }),
+  startFollowUp: (leadId: string, pipelineId: string) => call("startFollowUp", { leadId, pipelineId }),
+  stopFollowUp: (id: string) => call("stopFollowUp", { id }),
+  runFollowUp: (id: string) => call("runFollowUp", { id }),
   saveListing: (input: ListingInput) => call("saveListing", input),
   publishListing: (id: string, portals: Source[]) => call("publishListing", { id, portals }),
   setListingStatus: (id: string, status: "DRAFT" | "RESERVED") => call("setListingStatus", { id, status }),
@@ -153,6 +160,7 @@ export const actions = {
   hideSender: (id: string) => call("hideSender", { id }, (d) => ({ ...d, senders: d.senders.filter((x) => x.id !== id) })),
   disconnectWhatsApp: () => call("disconnectWhatsApp", {}),
   setMyAi: (change: Partial<Pick<User, "aiMode" | "aiCalls">>) => call("setMyAi", change, (d) => ({ ...d, users: patch(d.users, d.currentUserId, change) })),
+  setMyInstructions: (aiInstructions: string) => call("setMyAi", { aiInstructions }),
   openChat: (clientId: string) => call("openChat", { clientId }),
   readChat: (chatId: string) => call("readChat", { chatId }, (d) => ({ ...d, chats: patch(d.chats, chatId, { unread: 0 }) })),
   sendMessage: (chatId: string, body: string) => call("sendMessage", { chatId, body }),

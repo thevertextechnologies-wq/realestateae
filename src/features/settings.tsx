@@ -3,7 +3,7 @@ import Link from "next/link";
 import { aiModeHelp, aiModeLabels } from "@/lib/config";
 import { actions, currentUser, useDb } from "@/lib/store";
 import type { AiMode } from "@/lib/types";
-import { attempt, buttonClass, Card, Checkbox, Field, Form, Input, PageHeader, Segmented, toast } from "@/components/ui";
+import { attempt, buttonClass, Card, Checkbox, Field, Form, Input, PageHeader, Segmented, Textarea, toast } from "@/components/ui";
 import { PhoneLinkCard } from "./phone-link";
 
 export function SettingsView() {
@@ -20,6 +20,7 @@ export function SettingsView() {
           <Segmented label="AI replies" options={Object.entries(aiModeLabels) as [AiMode, string][]} value={me.aiMode} onChange={(aiMode) => attempt(() => actions.setMyAi({ aiMode }), "Saved")} />
           <p className="mb-3 mt-2 text-sm text-muted">{aiModeHelp[me.aiMode]} You can choose differently inside each chat.</p>
           <Checkbox checked={me.aiCalls} onChange={(e) => attempt(() => actions.setMyAi({ aiCalls: e.target.checked }), "Saved")} label="The AI answers my missed WhatsApp calls and voice messages with its voice" />
+          <div className="mt-4 border-t border-line pt-4"><Form submitLabel="Save instructions" onSubmit={async (v) => { await actions.setMyInstructions(v.aiInstructions); toast("Saved"); }}><Field label="My own instructions for the AI" hint="Only for my number, on top of the company's. Do not write private client details here."><Textarea name="aiInstructions" rows={4} maxLength={2000} defaultValue={data.myInstructions} placeholder="Sign with my first name. Offer viewings only in the afternoon." /></Field></Form></div>
         </Card>
         {me.role === "OWNER" && <Card title="Company" section="/listings" className="lg:col-span-2">
           <Form submitLabel="Save company" onSubmit={async (v) => { await actions.saveCompany({ name: v.name, orn: v.orn, trn: v.trn, phone: v.phone, address: v.address, permitWarningDays: Number(v.permitWarningDays), defaultCommission: Number(v.defaultCommission), defaultAgentShare: Number(v.defaultAgentShare) }); toast("Company saved"); }}>

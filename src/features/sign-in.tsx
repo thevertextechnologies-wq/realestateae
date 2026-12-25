@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { APP_NAME } from "@/lib/config";
 import { openFresh, request } from "@/lib/store";
+import { PasswordInput } from "@/components/password";
 import { Field, Form, Input } from "@/components/ui";
 
 function Panel({ title, intro, children }: { title: string; intro: string; children: ReactNode }) {
@@ -25,22 +26,22 @@ export function LoginView() {
     <Panel title={APP_NAME} intro="Leads, listings, deals and WhatsApp for your brokerage, in one place.">
       <Form submitLabel="Sign in" onSubmit={async (v) => { await request("login", { email: v.email, password: v.password }); open(); }}>
         <Field label="Email"><Input name="email" type="email" required autoComplete="username" /></Field>
-        <Field label="Password" hint="Forgotten? Ask your owner or manager for a new one."><Input name="password" type="password" required autoComplete="current-password" /></Field>
+        <PasswordInput label="Password" hint="Forgotten? Ask your owner or manager for a new one." name="password" maxLength={200} autoComplete="current-password" />
       </Form>
     </Panel>
   );
 }
 export function PasswordView() {
   return (
-    <Panel title="Choose a new password" intro="At least 10 characters, with a letter and a number.">
+    <Panel title="Choose a new password" intro="Only you should know it. Changing it signs you out on all other devices.">
       <Form submitLabel="Save password" onSubmit={async (v) => {
         if (v.next !== v.repeat) throw new Error("The two new passwords are not the same");
         await request("password", { current: v.current, next: v.next });
         open();
       }}>
-        <Field label="Current password"><Input name="current" type="password" required autoComplete="current-password" /></Field>
-        <Field label="New password"><Input name="next" type="password" required minLength={10} maxLength={72} autoComplete="new-password" /></Field>
-        <Field label="New password again"><Input name="repeat" type="password" required autoComplete="new-password" /></Field>
+        <PasswordInput label="Current password" name="current" maxLength={200} autoComplete="current-password" />
+        <PasswordInput label="New password" name="next" rules autoComplete="new-password" />
+        <PasswordInput label="New password again" name="repeat" autoComplete="new-password" />
       </Form>
       <Link href="/dashboard" className="mt-4 block text-center text-sm font-semibold text-brand hover:underline">Back</Link>
     </Panel>

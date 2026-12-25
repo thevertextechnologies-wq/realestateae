@@ -7,7 +7,8 @@ import { permitState } from "@/lib/permit";
 import { cleanPhone } from "@/lib/phone";
 import type { Assistant, DealDocument } from "@/lib/types";
 import { answerClient, missedCall, personReplied, receive, speakMessage } from "./answer";
-import { hashPassword, passwordSchema } from "./auth";
+import { runFollowUp, startFollowUp } from "./follow-up";
+import { hashPassword, notPersonal, passwordSchema } from "./auth";
 import { db, type Tx } from "./db";
 import { refuse } from "./errors";
 import { dateOnly, isManager, toDate } from "./state";
@@ -68,7 +69,7 @@ const one = {
   },
 };
 
-const clientInput = z.object({ name: required("the name", 100, 2), phone, email: optionalEmail, kind: z.enum(["BUYER", "TENANT", "OWNER", "INVESTOR"]), nationality: text(60), language: text(30), agentId: id, notes: text(2000), optIn: z.boolean() });
+const clientInput = z.object({ name: required("the name", 100, 2), phone, email: optionalEmail, kind: z.enum(["BUYER", "TENANT", "OWNER", "INVESTOR"]), nationality: text(60), language: text(30), agentId: id, notes: text(2000), optIn: z.boolean(), noFollowUps: z.boolean().optional() });
 async function saveClient(v: z.output<typeof clientInput>, ctx: Context, old?: Client) {
   const { tx, me } = ctx;
   if (old) allowRecord(me, "/clients", old.agentId);
@@ -82,10 +83,20 @@ async function saveClient(v: z.output<typeof clientInput>, ctx: Context, old?: C
 }
 
 const assistantInput = z.object({
-  name: required("a name", 40), greeting: required("a greeting", 400), languages: z.array(z.string().max(30)).min(1, "Choose at least one language").max(20), hoursFrom: clock, hoursTo: clock, when: z.enum(["ALWAYS", "AFTER_HOURS"]), handoverWords: text(500),
+  name: required("a name", 40), instructions: text(4000), greeting: required("a greeting", 400), languages: z.array(z.string().max(30)).min(1, "Choose at least one language").max(20), hoursFrom: clock, hoursTo: clock, when: z.enum(["ALWAYS", "AFTER_HOURS"]), handoverWords: text(500),
   mayBookViewings: z.boolean(), maySendListings: z.boolean(), voice: text(40), knowledge: z.array(z.object({ id: z.string().max(40), question: required("the question", 200), answer: required("the answer", 1000) })).max(50, "Use at most 50 facts"),
 }) satisfies z.ZodType<Assistant>;
 
+const pipelineInput = z.object({
+  id: id.optional(), shared: z.boolean(), name: required("a name", 60), trigger: z.enum(["NEW_LEAD", "NO_REPLY", "AFTER_VIEWING", "MANUAL"]), prompt: text(4000), hoursFrom: clock, hoursTo: clock,
+  steps: z.array(z.object({ id: z.string().max(40), kind: z.enum(["MESSAGE", "VOICE", "TASK"]), wait: whole("the waiting time", 0, 365), unit: z.enum(["MINUTES", "HOURS", "DAYS"]), exact: z.boolean(), text: required("what the step should do", 1000, 3) })).min(1, "Add at least one step").max(10, "Use at most 10 steps"),
+}).refine((v) => v.hoursFrom < v.hoursTo, "The sending hours must end after they start");
+/** Team pipelines belong to the managers, the others to the person who made them. */
+async function myPipeline({ tx, me }: Context, x: string) {
+  const p = found(await tx.pipeline.findFirst({ where: { id: x, companyId: me.companyId, OR: [{ userId: null }, { userId: me.id }] } }));
+  if (!p.userId && !isManager(me)) refuse("Only the owner or a manager can change a team pipeline", 403);
+  return p;
+}
 const chatId = z.object({ chatId: id });
 export const actions = {
   // ---------- Clients and leads ----------
@@ -115,6 +126,51 @@ export const actions = {
     if (lead.stage === v.stage) return;
     await ctx.tx.lead.update({ where: { id: lead.id }, data: { stage: v.stage, firstReplyMinutes: lead.firstReplyMinutes ?? (v.stage === "NEW" ? null : minutesSince(lead.createdAt)) } });
     await ctx.log(`moved ${lead.client.name} to ${stageLabels[v.stage]}`);
+  }),
+
+  // ---------- Follow-ups ----------
+  savePipeline: action(pipelineInput, async ({ id: pipelineId, shared, ...v }, ctx) => {
+    allow(ctx.me, "/follow-ups");
+    if (shared) manager(ctx.me);
+    const data = { ...v, userId: shared ? null : ctx.me.id };
+    const row = pipelineId ? await ctx.tx.pipeline.update({ where: { id: (await myPipeline(ctx, pipelineId)).id }, data }) : await ctx.tx.pipeline.create({ data: { ...data, companyId: ctx.me.companyId } });
+    // Nobody else's number may go on with what is now one person's pipeline.
+    if (!shared) await ctx.tx.followUp.updateMany({ where: { pipelineId: row.id, status: "ACTIVE", userId: { not: ctx.me.id } }, data: { status: "STOPPED", reason: "The pipeline is no longer for the team" } });
+    if (shared) await ctx.log(`${pipelineId ? "changed" : "added"} the pipeline ${v.name}`);
+    return row.id;
+  }),
+  setPipelineActive: action(z.object({ id, active: z.boolean() }), async (v, ctx) => {
+    allow(ctx.me, "/follow-ups");
+    const p = await myPipeline(ctx, v.id);
+    if (p.active === v.active) return;
+    await ctx.tx.pipeline.update({ where: { id: p.id }, data: { active: v.active, ...(v.active ? { activeSince: new Date() } : {}) } });
+    if (!v.active) await ctx.tx.followUp.updateMany({ where: { pipelineId: p.id, status: "ACTIVE" }, data: { status: "STOPPED", reason: "The pipeline was turned off" } });
+    if (!p.userId) await ctx.log(`turned the pipeline ${p.name} ${v.active ? "on" : "off"}`);
+  }),
+  deletePipeline: action(z.object({ id }), async (v, ctx) => { allow(ctx.me, "/follow-ups"); await ctx.tx.pipeline.delete({ where: { id: (await myPipeline(ctx, v.id)).id } }); }),
+  startFollowUp: action(z.object({ leadId: id, pipelineId: id }), async (v, ctx) => {
+    const { tx, me } = ctx;
+    allow(me, "/follow-ups");
+    const lead = await one.lead(ctx, v.leadId);
+    if (lead.agentId !== me.id) refuse("Only the agent of this lead can start it: the messages go out from their number", 403);
+    if (lead.stage === "WON" || lead.stage === "LOST") refuse("This lead is closed");
+    const p = found(await tx.pipeline.findFirst({ where: { id: v.pipelineId, companyId: me.companyId, OR: [{ userId: null }, { userId: me.id }] } }));
+    if (!p.active) refuse("Turn this pipeline on first");
+    if (lead.client.noFollowUps) refuse("This client does not want follow-ups");
+    if (!lead.client.optIn && !(await tx.chat.findFirst({ where: { userId: me.id, clientId: lead.clientId, clientWrote: true } }))) refuse("This client has not agreed to WhatsApp messages");
+    if (!(await startFollowUp(tx, p, lead, true))) refuse("This client is in a pipeline already", 409);
+  }),
+  stopFollowUp: action(z.object({ id }), async (v, ctx) => {
+    const f = found(await ctx.tx.followUp.findFirst({ where: { id: v.id, companyId: ctx.me.companyId } }));
+    allowRecord(ctx.me, "/follow-ups", f.userId);
+    await ctx.tx.followUp.updateMany({ where: { id: f.id, status: "ACTIVE" }, data: { status: "STOPPED", reason: `Stopped by ${ctx.me.name}` } });
+  }),
+  /** Does the next step without waiting for its time. */
+  runFollowUp: action(z.object({ id }), async (v, ctx) => {
+    allow(ctx.me, "/follow-ups");
+    const f = found(await ctx.tx.followUp.findFirst({ where: { id: v.id, userId: ctx.me.id } }));
+    if (f.status !== "ACTIVE") refuse("This follow-up is over");
+    ctx.later(() => runFollowUp(f.id, true));
   }),
 
   // ---------- Listings ----------
@@ -263,6 +319,7 @@ export const actions = {
     const data = { ...v, brnExpiry: toDate(v.brnExpiry) };
     if (old) { await tx.user.update({ where: { id: old.id }, data }); await ctx.log(`updated ${v.name}`); return; }
     if (!password) return refuse("Choose a first password");
+    notPersonal(password, v.name, v.email);
     await tx.user.create({ data: { ...data, companyId: me.companyId, passwordHash: await hashPassword(password) } });
     await ctx.log(`added ${v.name} as ${roleLabels[v.role]}`);
   }),
@@ -270,6 +327,7 @@ export const actions = {
     manager(ctx.me);
     const user = await colleague(ctx, v.id);
     if (user.id === ctx.me.id) refuse("Change your own password under Settings");
+    notPersonal(v.password, user.name, user.email);
     if (ctx.me.role !== "OWNER" && isManager(user)) refuse("Only the owner can do this", 403);
     await ctx.tx.user.update({ where: { id: user.id }, data: { passwordHash: await hashPassword(v.password), mustChangePassword: true } });
     await ctx.tx.session.deleteMany({ where: { userId: user.id } });
@@ -291,6 +349,7 @@ export const actions = {
     await tx.viewing.updateMany({ where: { ...mine, status: "PLANNED" }, data: move });
     await tx.task.updateMany({ where: { assigneeId: user.id, status: { not: "DONE" } }, data: { assigneeId: heir.id } });
     await tx.user.update({ where: { id: user.id }, data: { active: false, aiMode: "OFF", aiCalls: false } });
+    await tx.followUp.updateMany({ where: { userId: user.id, status: "ACTIVE" }, data: { status: "STOPPED", reason: "The agent left" } });
     await turnOff(tx, user.id);
     await tx.session.deleteMany({ where: { userId: user.id } });
     await ctx.log(`deactivated ${user.name} and moved the work to ${heir.name}`);
@@ -329,7 +388,7 @@ export const actions = {
     return (await tx.chat.create({ data: { companyId: me.companyId, userId: me.id, clientId: client.id, clientWrote: true } })).id;
   }),
   hideSender: action(z.object({ id }), async (v, ctx) => { await ctx.tx.unknownSender.updateMany({ where: { id: v.id, userId: ctx.me.id }, data: { hidden: true, name: "" } }); }),
-  setMyAi: action(z.object({ aiMode: aiMode.optional(), aiCalls: z.boolean().optional() }), async (v, ctx) => { await ctx.tx.user.update({ where: { id: ctx.me.id }, data: v }); }),
+  setMyAi: action(z.object({ aiMode: aiMode.optional(), aiCalls: z.boolean().optional(), aiInstructions: z.string().trim().max(2000).optional() }), async (v, ctx) => { await ctx.tx.user.update({ where: { id: ctx.me.id }, data: v }); }),
 
   // ---------- Chats ----------
   openChat: action(z.object({ clientId: id }), async (v, ctx) => {

@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { cookies } from "next/headers";
 import { z } from "zod";
 import type { User } from "@/generated/prisma/client";
+import { isPersonal, passwordRules } from "@/lib/password";
 import { db } from "./db";
 import { ApiError, refuse } from "./errors";
 
@@ -11,9 +12,10 @@ const DAYS = 7;
 const sha = (value: string) => createHash("sha256").update(value).digest("hex");
 
 // bcrypt reads only the first 72 bytes, so longer passwords are refused.
-export const passwordSchema = z.string().min(10, "The password needs at least 10 characters")
+export const passwordSchema = z.string().max(200, "The password is too long")
   .refine((v) => Buffer.byteLength(v) <= 72, "The password is too long")
-  .refine((v) => /\p{L}/u.test(v) && /\d/.test(v), "The password needs a letter and a number");
+  .superRefine((v, ctx) => { const missing = passwordRules.find((r) => !r.ok(v)); if (missing) ctx.addIssue({ code: "custom", message: `The password is not strong enough. Needed: ${missing.text.toLowerCase()}` }); });
+export const notPersonal = (password: string, name: string, email: string) => { if (isPersonal(password, name, email)) refuse("The password must not contain the name or email"); };
 export const hashPassword = (password: string) => bcrypt.hash(password, 12);
 let dummy: Promise<string> | undefined;
 /** Always does the slow work, so the time does not tell which emails exist. */
@@ -68,6 +70,7 @@ export async function changePassword(user: User, current: string, next: string) 
   await limit(`password:${user.id}`, 10, 15);
   if (!(await checkPassword(current, user.passwordHash))) refuse("Your current password is not correct");
   if (current === next) refuse("Choose a different password");
+  notPersonal(next, user.name, user.email);
   const hash = await tokenHash();
   await db.$transaction([
     db.user.update({ where: { id: user.id }, data: { passwordHash: await hashPassword(next), mustChangePassword: false } }),

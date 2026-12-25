@@ -67,7 +67,7 @@ export function ClientView() {
           <dl className="grid grid-cols-2 gap-4">
             <Fact label="Phone">{client.phone}</Fact><Fact label="Email">{client.email || "–"}</Fact>
             <Fact label="Nationality">{client.nationality || "–"}</Fact><Fact label="Language">{client.language}</Fact>
-            <Fact label="Agent">{users.find((u) => u.id === client.agentId)?.name}</Fact><Fact label="WhatsApp permission">{client.optIn ? "Given" : "Not given"}</Fact>
+            <Fact label="Agent">{users.find((u) => u.id === client.agentId)?.name}</Fact><Fact label="WhatsApp permission">{client.optIn ? "Given" : "Not given"}</Fact>{client.noFollowUps && <Fact label="AI follow-ups">Not wanted</Fact>}
           </dl>
           {client.notes && <p className="mt-4 whitespace-pre-wrap text-sm">{client.notes}</p>}
         </Card>

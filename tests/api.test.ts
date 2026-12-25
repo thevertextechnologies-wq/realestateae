@@ -35,7 +35,7 @@ const phone = () => `+97150${String(1_000_000 + ++n)}`;
 const client = (agentId: string, extra = {}) => ({ name: "Layla Nasser", phone: phone(), email: "", kind: "BUYER", nationality: "", language: "English", agentId, notes: "private", optIn: true, ...extra });
 const lead = (clientId: string, agentId: string, extra = {}) => ({ clientId, agentId, source: "BAYUT", purpose: "SALE", area: "Dubai Marina", propertyType: "Apartment", beds: 2, budget: 2_000_000, listingId: null, followUpOn: null, notes: "", ...extra });
 const listing = (agentId: string, extra = {}) => ({ title: "Marina view home", purpose: "SALE", propertyType: "Apartment", area: "Dubai Marina", building: "Tower A", beds: 2, baths: 2, sizeSqft: 1200, price: 2_000_000, offPlan: false, handover: "", permitNumber: "71000", permitExpiry: "2099-01-01", agentId, ownerId: null, description: "", ...extra });
-const assistant: Assistant = { name: "Vera", greeting: "Hello {name}", languages: ["English"], hoursFrom: "09:00", hoursTo: "18:00", when: "ALWAYS", handoverWords: "best price", mayBookViewings: true, maySendListings: true, voice: "", knowledge: [] };
+const assistant: Assistant = { name: "Vera", instructions: "", greeting: "Hello {name}", languages: ["English"], hoursFrom: "09:00", hoursTo: "18:00", when: "ALWAYS", handoverWords: "best price", mayBookViewings: true, maySendListings: true, voice: "", knowledge: [] };
 
 before(async () => {
   (await import("../src/server/agent")).catalog.max = 0;
@@ -59,7 +59,7 @@ test("nothing crosses to another company, and no password hash leaves the server
   await assert.rejects(run("other-owner", "updateClient", { ...client(u["other-owner"].id), id: c }), /no longer exists/);
   await assert.rejects(run("other-owner", "publishListing", { id: l, portals: ["BAYUT"] }), /no longer exists/);
   await assert.rejects(run("owner", "addClient", client(u["other-agent"].id)), /no longer exists/);
-  await assert.rejects(run("other-owner", "resetPassword", { id: u.agent.id, password: "abcdefgh12345" }), /no longer exists/);
+  await assert.rejects(run("other-owner", "resetPassword", { id: u.agent.id, password: "Quiet-Harbor-27" }), /no longer exists/);
   assert.ok(!JSON.stringify(await state("owner")).includes("secret-hash"));
 });
 test("agents see and change only their own records", async () => {
@@ -80,9 +80,9 @@ test("roles", async () => {
   assert.equal(seen.clients[0].phone, "");
   assert.ok(!JSON.stringify(seen).includes("lead note") && !JSON.stringify(seen).includes("private"));
   assert.equal((await state("coordinator")).deals.length, 0);
-  for (const [who, name, input] of [["accountant", "addClient", client(u.accountant.id)], ["coordinator", "saveLead", lead(c, u.agent.id)], ["agent", "saveCompany", { name: "x", orn: "", trn: "", phone: "", address: "", permitWarningDays: 5, defaultCommission: 2, defaultAgentShare: 5 }], ["manager", "saveCompany", { name: "x", orn: "", trn: "", phone: "", address: "", permitWarningDays: 5, defaultCommission: 2, defaultAgentShare: 5 }], ["agent", "saveAssistant", assistant], ["agent", "resetPassword", { id: u.owner.id, password: "abcdefgh12345" }], ["manager", "resetPassword", { id: u.owner.id, password: "abcdefgh12345" }], ["manager", "deactivateUser", { id: u.owner.id, handTo: u.agent.id }]] as [string, string, object][])
+  for (const [who, name, input] of [["accountant", "addClient", client(u.accountant.id)], ["coordinator", "saveLead", lead(c, u.agent.id)], ["agent", "saveCompany", { name: "x", orn: "", trn: "", phone: "", address: "", permitWarningDays: 5, defaultCommission: 2, defaultAgentShare: 5 }], ["manager", "saveCompany", { name: "x", orn: "", trn: "", phone: "", address: "", permitWarningDays: 5, defaultCommission: 2, defaultAgentShare: 5 }], ["agent", "saveAssistant", assistant], ["agent", "resetPassword", { id: u.owner.id, password: "Quiet-Harbor-27" }], ["manager", "resetPassword", { id: u.owner.id, password: "Quiet-Harbor-27" }], ["manager", "deactivateUser", { id: u.owner.id, handTo: u.agent.id }]] as [string, string, object][])
     await assert.rejects(run(who, name, input), /does not allow|Only the owner/, `${who} ${name}`);
-  const person = { name: "New Person", email: "n@a.test", phone: phone(), role: "MANAGER", jobTitle: "", brn: "", brnExpiry: "", password: "abcdefgh12345" };
+  const person = { name: "New Person", email: "n@a.test", phone: phone(), role: "MANAGER", jobTitle: "", brn: "", brnExpiry: "", password: "Quiet-Harbor-27" };
   await assert.rejects(run("manager", "saveUser", person), /Only the owner/);
   await run("manager", "saveUser", { ...person, role: "AGENT" });
   await assert.rejects(run("owner", "saveUser", { ...person, email: "N@A.test" }), /already uses/);

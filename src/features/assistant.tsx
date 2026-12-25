@@ -17,7 +17,7 @@ export function AssistantView() {
       <Form submitLabel="Save assistant" onSubmit={async (v) => {
         const chosen = languages.filter((l) => v[`lang-${l}`] === "on");
         if (!chosen.length) throw new Error("Choose at least one language");
-        await actions.saveAssistant({ name: v.name, greeting: v.greeting, languages: chosen, when: v.when as Assistant["when"], hoursFrom: v.hoursFrom, hoursTo: v.hoursTo, handoverWords: v.handoverWords, mayBookViewings: v.mayBookViewings === "on", maySendListings: v.maySendListings === "on", voice: v.voice, knowledge: facts.map((f) => ({ ...f, question: f.question.trim(), answer: f.answer.trim() })) });
+        await actions.saveAssistant({ name: v.name, instructions: v.instructions, greeting: v.greeting, languages: chosen, when: v.when as Assistant["when"], hoursFrom: v.hoursFrom, hoursTo: v.hoursTo, handoverWords: v.handoverWords, mayBookViewings: v.mayBookViewings === "on", maySendListings: v.maySendListings === "on", voice: v.voice, knowledge: facts.map((f) => ({ ...f, question: f.question.trim(), answer: f.answer.trim() })) });
         toast("Assistant saved");
       }}>
         <div className="grid gap-5 lg:grid-cols-2">
@@ -26,6 +26,7 @@ export function AssistantView() {
             <Field label="Greeting" hint="{name}, {agent} and {company} are filled in. Keep it clear that this is an assistant, not a person."><Textarea name="greeting" required maxLength={400} defaultValue={assistant.greeting} /></Field>
             <fieldset><legend className="text-sm font-medium">Languages</legend><div className="grid grid-cols-2 sm:grid-cols-3">{languages.map((l) => <Checkbox key={l} name={`lang-${l}`} defaultChecked={assistant.languages.includes(l)} label={l} />)}</div></fieldset>
           </div></Card>
+          <Card title="Instructions for the AI (system prompt)" section="/ai-log"><Field label="How it should work for your company" hint="Such as the tone, what to ask first, areas you focus on, what to avoid. The safety rules always stay: no invented prices, no promises, never pretend to be a person. Do not write private client details here."><Textarea name="instructions" rows={9} maxLength={4000} defaultValue={assistant.instructions} placeholder="Ask for the budget early. Recommend Dubai Marina first. Write warmly and briefly." /></Field></Card>
           <Card title="What it may do" section="/leads"><div className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-3"><Field label="Replies by itself"><Select name="when" defaultValue={assistant.when}><option value="ALWAYS">Always</option><option value="AFTER_HOURS">Outside work hours</option></Select></Field><Field label="Work starts"><Input name="hoursFrom" type="time" required defaultValue={assistant.hoursFrom} /></Field><Field label="Work ends"><Input name="hoursTo" type="time" required defaultValue={assistant.hoursTo} /></Field></div>
             <div><Checkbox name="maySendListings" defaultChecked={assistant.maySendListings} label="Send details of published listings" /><Checkbox name="mayBookViewings" defaultChecked={assistant.mayBookViewings} label="Ask for a viewing time and make a task for the agent to confirm it" /></div>

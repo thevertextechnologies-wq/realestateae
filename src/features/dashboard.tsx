@@ -18,7 +18,7 @@ export function DashboardView() {
 
   // Everything that needs a person, most urgent first.
   const todo: { key: string; href: string; text: string; note: string; urgent?: boolean }[] = [
-    ...chats.filter((c) => c.userId === me.id && (c.handover || c.unread)).map((c) => ({ key: c.id, href: `/inbox/${c.id}`, text: `Reply to ${nameOf(c.clientId)}`, note: c.handover ?? "New message", urgent: !!c.handover })),
+    ...chats.filter((c) => c.userId === me.id && (c.handover || c.unread || c.draft)).map((c) => ({ key: c.id, href: `/inbox/${c.id}`, text: `Reply to ${nameOf(c.clientId)}`, note: c.handover ?? (c.draft ? "The AI wrote a draft" : "New message"), urgent: !!c.handover })),
     ...(may("/leads") ? leads.filter((l) => l.stage === "NEW").map((l) => ({ key: l.id, href: `/leads/${l.id}`, text: `New lead: ${nameOf(l.clientId)}`, note: `${sourceLabels[l.source]}, waiting ${ago(l.createdAt, now)}`, urgent: now - l.createdAt > 3_600_000 })) : []),
     ...(may("/leads") ? leads.filter((l) => l.followUpOn && l.followUpOn <= today && l.stage !== "WON" && l.stage !== "LOST" && l.stage !== "NEW").map((l) => ({ key: `f${l.id}`, href: `/leads/${l.id}`, text: `Follow up with ${nameOf(l.clientId)}`, note: l.followUpOn! < today ? `Was due ${day(l.followUpOn)}` : "Today", urgent: l.followUpOn! < today })) : []),
     ...(may("/listings") ? listings.filter((l) => l.status !== "CLOSED" && mineOrAll(l.agentId) && permitState(l, today, company.permitWarningDays) !== "VALID").map((l) => {

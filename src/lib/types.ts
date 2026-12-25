@@ -38,6 +38,8 @@ export type Client = {
   notes: string;
   /** Agreed to WhatsApp messages. Without it we only answer, never write first. */
   optIn: boolean;
+  /** Asked us to stop writing by ourselves. */
+  noFollowUps: boolean;
   createdAt: number;
 };
 
@@ -166,6 +168,8 @@ export type Activity = { id: string; userId: string; text: string; at: number };
 
 export type Assistant = {
   name: string;
+  /** The company's own system prompt. */
+  instructions: string;
   greeting: string;
   languages: string[];
   hoursFrom: string;
@@ -188,6 +192,10 @@ export type Database = {
   /** This person's own phone. */
   link: PhoneLink;
   senders: Sender[];
+  /** What this person tells the AI. */
+  myInstructions: string;
+  pipelines: Pipeline[];
+  followUps: FollowUp[];
   /** An AI key is set on the server. */
   aiReady: boolean;
   /** A voice key is set on the server. */
@@ -211,3 +219,9 @@ export type AiRun = { id: string; kind: "TEXT" | "VOICE"; status: AiRunStatus; c
 export type AiStep = { id: string; type: "MODEL" | "TOOL" | "RULE" | "HEARING" | "SPEECH"; name: string; input: unknown; output: unknown; ok: boolean; ms: number; tokensIn: number; tokensOut: number; at: number };
 export type AiRunDetails = AiRun & { steps: AiStep[] };
 export type AiLog = { runs: AiRun[]; more: boolean; day: { total: number; answered: number; handedOver: number; failed: number; modelCalls: number; averageMs: number } };
+
+export type PipelineTrigger = "NEW_LEAD" | "NO_REPLY" | "AFTER_VIEWING" | "MANUAL";
+/** `wait` counts from the step before. `exact`: send the text as it is; otherwise it tells the AI what to write. */
+export type PipelineStep = { id: string; kind: "MESSAGE" | "VOICE" | "TASK"; wait: number; unit: "MINUTES" | "HOURS" | "DAYS"; exact: boolean; text: string };
+export type Pipeline = { id: string; /** For the whole team, not one person. */ shared: boolean; name: string; trigger: PipelineTrigger; prompt: string; steps: PipelineStep[]; hoursFrom: string; hoursTo: string; active: boolean };
+export type FollowUp = { id: string; pipelineId: string; pipeline: string; steps: number; leadId: string; clientId: string; userId: string; step: number; status: "ACTIVE" | "DONE" | "REPLIED" | "STOPPED"; reason: string; nextAt: number; busy: boolean; log: { at: number; step: number; did: string }[]; createdAt: number };

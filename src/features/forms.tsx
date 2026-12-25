@@ -4,6 +4,7 @@ import { areas, clientKinds, isManager, languages, priorityLabels, propertyTypes
 import { isoDay, money } from "@/lib/format";
 import { actions, useNow, useVisible } from "@/lib/store";
 import type { Client, ClientKind, Lead, Listing, Priority, Purpose, Role, Source, Task, TaskStatus, User } from "@/lib/types";
+import { PasswordInput } from "@/components/password";
 import { Alert, Checkbox, Field, Form, Input, Modal, Options, Select, Textarea, toast } from "@/components/ui";
 
 type Close = { onClose: () => void };
@@ -21,7 +22,7 @@ export function ClientModal({ client, onClose }: Close & { client?: Client }) {
   return (
     <Modal title={client ? "Edit client" : "Add client"} onClose={onClose}>
       <Form submitLabel="Save client" onCancel={onClose} onSubmit={async (v) => {
-        await actions.saveClient({ name: v.name, phone: v.phone, email: v.email, kind: v.kind as ClientKind, nationality: v.nationality, language: v.language, agentId: v.agentId, notes: v.notes, optIn: v.optIn === "on" }, client?.id);
+        await actions.saveClient({ name: v.name, phone: v.phone, email: v.email, kind: v.kind as ClientKind, nationality: v.nationality, language: v.language, agentId: v.agentId, notes: v.notes, optIn: v.optIn === "on", noFollowUps: v.noFollowUps === "on" }, client?.id);
         toast("Client saved");
         onClose();
       }}>
@@ -36,6 +37,7 @@ export function ClientModal({ client, onClose }: Close & { client?: Client }) {
         </div>
         <Field label="Notes" hint="Only the team sees this"><Textarea name="notes" maxLength={2000} defaultValue={client?.notes} /></Field>
         <Checkbox name="optIn" defaultChecked={client?.optIn} label="The client agreed to receive WhatsApp messages from us" />
+        <Checkbox name="noFollowUps" defaultChecked={client?.noFollowUps} label="The client does not want automatic follow-ups" />
       </Form>
     </Modal>
   );
@@ -190,7 +192,7 @@ export function TaskModal({ task, onClose }: Close & { task?: Task }) {
 }
 
 /** Shown in clear text, because someone has to pass it on. It only works until the first sign-in. */
-export const PasswordField = () => <Field label="First password" hint="At least 10 characters, with a letter and a number"><Input name="password" required minLength={10} maxLength={72} autoComplete="off" /></Field>;
+export const PasswordField = () => <PasswordInput label="First password" name="password" rules autoComplete="new-password" />;
 
 export function UserModal({ user, onClose }: Close & { user?: User }) {
   const { me } = useVisible();

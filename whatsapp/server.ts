@@ -23,6 +23,7 @@ async function main() {
   const { isKnown, saveAnsweredCall, saveArrived, saveDelivery, saveMissedCall } = await import("../src/server/whatsapp/inbox");
   const { claim, nextMessages, releaseStuck, setDelivery } = await import("../src/server/whatsapp/outbox");
   const { dropLease, holdLease, linked, setLink, unlinked } = await import("../src/server/whatsapp/link");
+  const { dueFollowUp, enrol, runFollowUp } = await import("../src/server/follow-up");
   const { contentOf, opusSeconds } = await import("../src/server/whatsapp/content");
   const logger = pino({ level: "silent" });
 
@@ -133,6 +134,26 @@ async function main() {
     }
   }
 
+  // ---------- Follow-ups ----------
+  let following = false, lastEnrol = 0, lastFollow = 0;
+  /** One after another, for everyone whose phone is connected or who is in test mode. */
+  async function follow() {
+    const people = (await db.user.findMany({ where: { active: true, whatsappNumber: { not: null }, aiMode: { not: "OFF" } }, select: { id: true, whatsappLive: true } })).filter((p) => !p.whatsappLive || sessions.get(p.id)?.open);
+    const looking = Date.now() - lastEnrol > 60_000;
+    if (looking) lastEnrol = Date.now();
+    for (const { id } of people) {
+      if (closing) return;
+      if (looking) { const started = await enrol(id); if (started) say("follow-ups started", { user: id, started }); }
+      const due = await dueFollowUp(id);
+      if (due) { await runFollowUp(due.id); say("follow-up", { user: id, id: due.id }); }
+    }
+  }
+  function followInBackground() {
+    if (following || Date.now() - lastFollow < 15_000) return;
+    following = true;
+    follow().catch((e) => say("follow-ups failed", { problem: reason(e) })).finally(() => { following = false; lastFollow = Date.now(); });
+  }
+
   // ---------- One phone ----------
   async function start(userId: string, tries = 0) {
     const user = await db.user.findUnique({ where: { id: userId } });
@@ -239,6 +260,7 @@ async function main() {
         } else if (!s) { await setLink(l.userId, "SCAN"); startSafely(l.userId); }
       }
       await sendWaiting();
+      followInBackground();
     } catch (e) { say("loop", { problem: reason(e) }); await pause(5000); }
     await pause(2000);
   }

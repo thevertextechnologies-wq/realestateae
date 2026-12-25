@@ -13,7 +13,8 @@ Built with Next.js 16, Prisma 7 and PostgreSQL.
 | AI log: every step of every answer | Real, kept for 90 days |
 | WhatsApp | Real: each user links their own phone with a QR code. Needs the WhatsApp server (below). Without a phone there is a test mode |
 | Missed WhatsApp calls | Real: the AI sends a voice message |
-| AI that talks live in a WhatsApp call, follow-ups by itself | Not built yet |
+| AI follow-ups: pipelines of messages, voice messages and tasks | Real. By itself only while the WhatsApp server runs |
+| AI that talks live in a WhatsApp call | Not built yet; a pipeline makes a task to call instead |
 | Listing photos | Not connected yet |
 
 ## Start
@@ -61,6 +62,17 @@ time. When it is off, nothing arrives and nothing is sent; what clients wrote me
 It asks the database for work every 2 seconds, so a free Neon database does not get to sleep. Check its monthly hours before
 you leave the server on day and night.
 
+## AI follow-ups
+
+Under "AI follow-ups" each pipeline has a start (new lead, client went quiet, after a viewing, by hand), steps with waiting times,
+sending hours and its own instructions for the AI. Managers make pipelines for the team, agents for themselves. New ones are off.
+
+Instructions (system prompts) can be changed at any time in three places: the company's under AI assistant, each person's under
+Settings, and each pipeline's own. They add to the fixed safety rules in `src/server/agent.ts` and cannot switch them off.
+
+A follow-up needs the client's permission, stops when the client answers, and never starts again for someone who wrote "stop".
+One number sends at most 20 a day, at least 3 minutes apart (`src/lib/pipeline.ts`, `src/server/follow-up.ts`).
+
 ## Tests
 
 The API tests **empty the database they run on**, so they only accept a local one:
@@ -83,6 +95,7 @@ TEST_DATABASE_URL=postgresql://user:pass@localhost:5432/crm_test npm test
 | `src/server/agent.ts` | The AI agent: its rules and tools |
 | `src/server/ai.ts`, `voice.ts` | OpenRouter and ElevenLabs |
 | `src/server/answer.ts` | What happens after a message, voice message or missed call |
+| `src/server/follow-up.ts` | Runs the pipelines |
 | `src/server/ai-log.ts` | The AI log |
 | `whatsapp/server.ts`, `src/server/whatsapp/` | The WhatsApp server |
 | `prisma/` | Tables, migrations, seed |

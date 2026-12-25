@@ -153,17 +153,19 @@ model Company {
   assistant         Json
   createdAt         DateTime @default(now())
 
-  users    User[]
-  clients  Client[]
-  leads    Lead[]
-  listings Listing[]
-  viewings Viewing[]
-  deals    Deal[]
-  tasks    Task[]
-  chats    Chat[]
-  calls    Call[]
-  activity Activity[]
-  aiRuns   AiRun[]
+  users     User[]
+  pipelines Pipeline[]
+  followUps FollowUp[]
+  clients   Client[]
+  leads     Lead[]
+  listings  Listing[]
+  viewings  Viewing[]
+  deals     Deal[]
+  tasks     Task[]
+  chats     Chat[]
+  calls     Call[]
+  activity  Activity[]
+  aiRuns    AiRun[]
 }
 
 model User {
@@ -188,22 +190,26 @@ model User {
   whatsappAutoAdd     Boolean   @default(false)
   aiMode              AiMode    @default(SUGGEST)
   aiCalls             Boolean   @default(false)
+  /// What this person tells the AI about how to write for them.
+  aiInstructions      String    @default("")
   createdAt           DateTime  @default(now())
 
-  sessions Session[]
-  clients  Client[]
-  leads    Lead[]
-  listings Listing[]
-  viewings Viewing[]
-  deals    Deal[]
-  tasks    Task[]
-  chats    Chat[]
-  calls    Call[]
-  activity Activity[]
-  aiRuns   AiRun[]
-  link     WhatsAppLink?
-  linkKeys WhatsAppKey[]
-  senders  UnknownSender[]
+  sessions  Session[]
+  clients   Client[]
+  leads     Lead[]
+  listings  Listing[]
+  viewings  Viewing[]
+  deals     Deal[]
+  tasks     Task[]
+  chats     Chat[]
+  calls     Call[]
+  activity  Activity[]
+  aiRuns    AiRun[]
+  link      WhatsAppLink?
+  linkKeys  WhatsAppKey[]
+  senders   UnknownSender[]
+  pipelines Pipeline[]
+  followUps FollowUp[]
 
   @@index([companyId])
 }
@@ -239,13 +245,16 @@ model Client {
   language    String     @default("English")
   notes       String     @default("")
   optIn       Boolean    @default(false)
+  /// Asked us to stop writing by ourselves.
+  noFollowUps Boolean    @default(false)
   createdAt   DateTime   @default(now())
 
-  leads    Lead[]
-  listings Listing[]
-  chats    Chat[]
-  calls    Call[]
-  aiRuns   AiRun[]
+  leads     Lead[]
+  listings  Listing[]
+  chats     Chat[]
+  calls     Call[]
+  aiRuns    AiRun[]
+  followUps FollowUp[]
 
   @@unique([companyId, phone])
   @@index([companyId, agentId])
@@ -273,8 +282,9 @@ model Lead {
   firstReplyMinutes Int?
   createdAt         DateTime  @default(now())
 
-  viewings Viewing[]
-  deals    Deal[]
+  viewings  Viewing[]
+  deals     Deal[]
+  followUps FollowUp[]
 
   @@index([companyId, stage])
   @@index([clientId])
@@ -585,4 +595,77 @@ model UnknownSender {
   at     DateTime @default(now())
 
   @@unique([userId, phone])
+}
+
+enum PipelineTrigger {
+  NEW_LEAD
+  NO_REPLY
+  AFTER_VIEWING
+  MANUAL
+}
+
+enum FollowUpStatus {
+  ACTIVE
+  DONE
+  REPLIED
+  STOPPED
+}
+
+/// Steps the AI takes by itself for a lead.
+model Pipeline {
+  id          String          @id @default(cuid())
+  companyId   String
+  company     Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  /// Empty: for the whole team.
+  userId      String?
+  user        User?           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String
+  trigger     PipelineTrigger
+  /// The user's own system prompt for this pipeline.
+  prompt      String          @default("")
+  /// PipelineStep[] of src/lib/types.ts, checked by the API.
+  steps       Json
+  hoursFrom   String          @default("09:00")
+  hoursTo     String          @default("18:00")
+  active      Boolean         @default(false)
+  /// Only what happens after this moment starts it.
+  activeSince DateTime?
+  createdAt   DateTime        @default(now())
+
+  followUps FollowUp[]
+
+  @@index([companyId])
+}
+
+/// One lead on its way through one pipeline.
+model FollowUp {
+  id         String         @id @default(cuid())
+  companyId  String
+  company    Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  pipelineId String
+  pipeline   Pipeline       @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  leadId     String
+  lead       Lead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  clientId   String
+  client     Client         @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  /// From whose number.
+  userId     String
+  user       User           @relation(fields: [userId], references: [id])
+  /// The step that comes next, from 0.
+  step       Int            @default(0)
+  status     FollowUpStatus @default(ACTIVE)
+  /// Why it ended, or what it waits for.
+  reason     String         @default("")
+  nextAt     DateTime
+  /// Someone is working on it until then.
+  busyUntil  DateTime?
+  tries      Int            @default(0)
+  sentAt     DateTime?
+  /// [{ at, step, did }], without what was written.
+  log        Json           @default("[]")
+  createdAt  DateTime       @default(now())
+
+  @@unique([pipelineId, leadId])
+  @@index([userId, status, nextAt])
+  @@index([clientId, status])
 }
