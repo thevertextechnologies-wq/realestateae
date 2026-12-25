@@ -360,4 +360,15 @@ test("Groq is asked first with its own key, and an outage does not silence the A
   const { chat, messages } = await s.loadMessages(u.agent, chatId);
   assert.deepEqual([chat.handover, messages.at(-1)!.author], [null, "AI"]);
   assert.match(asked.at(-1)!, /^openrouter\.ai/);
+});process.env.ELEVENLABS_TEXT = "off";
+
+test("tools and history for the ElevenLabs agent fit into one prompt, and its JSON becomes tool calls", async () => {
+  const { promptOf, answerOf } = await import("../src/server/text-agent"), tool = { function: { name: "look", description: "Looks.", parameters: { a: { b: {} } } } };
+  const { prompt, question } = promptOf([{ role: "system", content: "RULES" }, { role: "user", content: "Hi" }, { role: "assistant", content: null, tool_calls: [{ id: "1", type: "function", function: { name: "look", arguments: "{}" } }] }, { role: "tool", tool_call_id: "1", content: "FOUND" }], [tool]);
+  for (const part of ["RULES", "look: Looks.", "CLIENT: Hi", "used look", "TOOL RESULT: FOUND"]) assert.ok(prompt.includes(part), part);
+  assert.ok(!/{{|}}/.test(prompt)); assert.match(question, /From the CRM/);
+  assert.equal(promptOf([{ role: "system", content: "R" }, { role: "user", content: "Hi" }], []).question, "Hi");
+  const { calls } = answerOf('```json\n{"tools":[{"name":"look","arguments":{"a":1}}]}\n```');
+  assert.deepEqual([calls[0].function.name, calls[0].function.arguments], ["look", '{"a":1}']);
+  assert.equal(answerOf("Hello").text, "Hello"); assert.equal(answerOf('{"tools": broken').calls.length, 0);
 });

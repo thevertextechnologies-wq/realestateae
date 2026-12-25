@@ -26,7 +26,7 @@ async function main() {
   const { default: pino } = await import("pino");
   const { default: QRCode } = await import("qrcode");
   const { db } = await import("../src/server/db");
-  const { answerClient, speakMessage } = await import("../src/server/answer");
+  const { answerClient, speakMessage, unanswered } = await import("../src/server/answer");
   const { forgetKeys, readKeys, writeKeys } = await import("../src/server/whatsapp/keys");
   const { HISTORY, isKnown, saveAnsweredCall, saveArrived, saveDelivery, saveHistory, saveMissedCall, saveNames, hasUnnamed } = await import("../src/server/whatsapp/inbox");
   const { claim, nextMessages, releaseStuck, setDelivery } = await import("../src/server/whatsapp/outbox");
@@ -38,7 +38,7 @@ async function main() {
 
   type Session = { userId: string; sock: WASocket | null; open: boolean; ended: boolean; tries: number; since: number; sending: boolean; calls: Map<string, { phone: string; accepted?: number }>; onWhatsApp: Set<string> };
   const sessions = new Map<string, Session>();
-  const instance = randomUUID();
+  const instance = randomUUID(), caughtUp = new Set<string>();
 
   /** The login, read from and written to the encrypted table. */
   async function loadAuth(userId: string, ended: () => boolean): Promise<AuthenticationState & { save: () => Promise<void> }> {
@@ -76,7 +76,7 @@ async function main() {
   const answers = new Map<string, ReturnType<typeof setTimeout>>();
   function answerSoon(chatId: string, messageId: string) {
     clearTimeout(answers.get(chatId));
-    answers.set(chatId, setTimeout(() => { answers.delete(chatId); answerClient(chatId, messageId).catch((e) => say("answer failed", { problem: reason(e) })); }, 6000));
+    answers.set(chatId, setTimeout(() => { answers.delete(chatId); answerClient(chatId, messageId).catch((e) => say("answer failed", { problem: reason(e) })); }, 3000));
   }
   async function arrived(s: Session, m: WAMessage) {
     const { key } = m, at = new Date(Number(m.messageTimestamp ?? 0) * 1000);
@@ -159,7 +159,7 @@ async function main() {
       }
       // Like a person: first "typing", then the message.
       await sock.sendPresenceUpdate(m.voice ? "recording" : "composing", jid).catch(() => {});
-      await pause(1000 + Math.min(4000, m.body.length * 25) + Math.random() * 1000);
+      await pause(700 + Math.min(2000, m.body.length * 10) + Math.random() * 500);
       await sock.sendMessage(jid, m.voice ? { audio: Buffer.from(m.voice.data), mimetype: m.voice.mime, ptt: true, seconds: opusSeconds(m.voice.data) } : { text: m.body }, { messageId: waId });
       await setDelivery(m.id, "SENT");
       say("sent", { user: s.userId, voice: !!m.voice });
@@ -250,6 +250,11 @@ async function main() {
           await releaseStuck(userId);
           s.open = true; s.tries = 0;
           say("linked", { user: userId });
+          // Once: what was left without an answer when the server stopped.
+          if (!caughtUp.has(userId)) {
+            caughtUp.add(userId);
+            for (const m of await unanswered(userId, new Date(s.since))) if (!answers.has(m.chatId)) { say("answering late", { user: userId }); answerSoon(m.chatId, m.messageId); }
+          }
           // Asks for the contact list once more. Right after linking it comes by itself.
           if (auth.creds.accountSyncCounter && (await hasUnnamed(userId))) {
             await auth.keys.set({ "app-state-sync-version": { critical_unblock_low: null } });

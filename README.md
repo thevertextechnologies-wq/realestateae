@@ -43,6 +43,7 @@ Add these under Settings, Environment Variables. The values are in your own `.en
 | `DATABASE_URL` | Yes, the pooled address |
 | `OPENROUTER_API_KEY` | Yes, for the AI |
 | `ELEVENLABS_API_KEY` | Yes, for voice messages |
+| `ELEVENLABS_TEXT` | `off` keeps the ElevenLabs credits for voice. Otherwise its agent writes the answer when the free models are busy: seconds instead of minutes, about 60 credits each |
 | `OPENROUTER_MODEL` | Only to use another model |
 | `GROQ_API_KEY` | Recommended: a free, fast AI service that is asked first. OpenRouter's free models allow 50 requests a day and are often busy |
 
@@ -130,11 +131,11 @@ TEST_DATABASE_URL=postgresql://user:pass@localhost:5432/crm_test npm test
   Boards and tasks are for the whole team, so no private client details belong there.
 - **Security**: the login of a linked phone is encrypted (AES-256-GCM) with `WHATSAPP_SECRET`, which is not in the database.
   Messages themselves are stored as text. The browser may only talk to the CRM itself, and no other site can embed it.
-- **AI**: names, phone numbers and emails are removed before a message goes to Groq or OpenRouter, and on OpenRouter only providers that do not
+- **AI**: names, phone numbers and emails are removed before a message goes to OpenRouter, Groq or ElevenLabs, and on OpenRouter only providers that do not
   keep the data are used. Voice messages go to ElevenLabs as they are. The agent only knows published listings and the facts
   under AI assistant. It cannot send a price that is in no source, save a budget the client did not name, or book a viewing:
-  it makes a task for the agent. Free models are slow (20 seconds to 2 minutes) and allow few messages a day; when none
-  answers, the chat goes to a person.
+  it makes a task for the agent. Free models are often busy; when nothing
+  answers, the chat goes to a person until the client writes again.
 - **Calls stay in WhatsApp**: the AI cannot pick up a live call yet. So after a missed call the
   AI sends a voice message, listens to the client's voice message and answers with its voice.
 - **Languages**: 14 languages that are common in Dubai. Urdu and Pashto are hard to tell apart from others by sound, so the

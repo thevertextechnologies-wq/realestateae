@@ -4,7 +4,7 @@ import type { Run } from "./ai-log";
 
 const API = "https://api.elevenlabs.io/v1";
 export const voiceReady = () => !!process.env.ELEVENLABS_API_KEY;
-const VOICES: Record<string, string> = { "Calm female": "EXAVITQu4vr4xnSDxMaL", "Warm male": "JBFqnCBsd6RMkjVDRZzb", "Clear female": "Xb7hH8MSUJpSbSDYk0k2", "Deep male": "nPczCjzI2devNBz1zQrb" };
+export const VOICES: Record<string, string> = { "Calm female": "EXAVITQu4vr4xnSDxMaL", "Warm male": "JBFqnCBsd6RMkjVDRZzb", "Clear female": "Xb7hH8MSUJpSbSDYk0k2", "Deep male": "nPczCjzI2devNBz1zQrb" };
 const why = async (res: Response) => { const d = (await res.json().catch(() => null)) as { detail?: { message?: string } } | null; return { status: res.status, problem: d?.detail?.message?.slice(0, 300) ?? "error" }; };
 
 /** The free plan allows only a few requests at the same time, so a refused one is tried again. */

@@ -5,6 +5,7 @@ import type { User } from "../src/generated/prisma/client";
 
 const url = process.env.TEST_DATABASE_URL ?? "";
 if (!/@(localhost|127\.0\.0\.1)[:/]/.test(url)) throw new Error("TEST_DATABASE_URL must be a local database: the tests delete everything in it");
+process.env.ELEVENLABS_TEXT = "off";
 process.env.DATABASE_URL = url;
 process.env.WHATSAPP_SECRET = "a test secret with more than 32 characters";
 process.env.OPENROUTER_API_KEY = process.env.ELEVENLABS_API_KEY = "";
@@ -195,4 +196,20 @@ test("clients from old chats get the name from the phone, and a name typed in th
   await db.client.updateMany({ data: { name: "Mr Osama", createdAt: new Date(Date.now() - 86_400_000) } });
   assert.equal(await call("Osama", true), 0); assert.equal(await call("Stranger", true, "+971501119999"), 0);
   assert.deepEqual([await name(), await db.client.count(), await inbox.hasUnnamed(u.agent.id)], ["Mr Osama", 1, false]);
+});
+test("after a restart the AI finds only what is still waiting for its answer", async () => {
+  const { unanswered } = await import("../src/server/answer"), hourAgo = new Date(Date.now() - 3_600_000);
+  await addClient("agent"); await goLive("agent", "971500000001"); await run("agent", "setMyAi", { aiMode: "AUTO" });
+  const { chatId } = (await arrive("agent"))!, last = (await arrive("agent"))!;
+  const find = async (who = "agent", since = hourAgo) => (await unanswered(u[who].id, since)).map((m) => m.messageId);
+  assert.deepEqual(await find(), [last.messageId]);
+  assert.deepEqual(await find("owner"), []);
+  assert.deepEqual(await find("agent", new Date(Date.now() + 1000)), [], "from before the phone was linked");
+  await db.chat.update({ where: { id: chatId }, data: { handover: "the AI took too long" } });
+  assert.equal((await find()).length, 1);
+  await db.chat.update({ where: { id: chatId }, data: { handover: "the client asked for a person" } });
+  assert.deepEqual(await find(), []);
+  await db.chat.update({ where: { id: chatId }, data: { handover: null } });
+  await run("agent", "sendMessage", { chatId, body: "I am here" });
+  assert.deepEqual(await find(), []);
 });

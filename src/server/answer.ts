@@ -47,6 +47,16 @@ export async function personReplied(tx: Tx, chat: AgentChat, body: string, { waI
 /** What was said last. On a real phone, what was only played in test mode does not count. */
 export const historyOf = async (chat: AgentChat) => (await db.message.findMany({ where: { chatId: chat.id, author: { not: "SYSTEM" }, ...(chat.user.whatsappLive ? { OR: [{ waId: { not: null } }, { delivery: { not: null } }] } : {}) }, orderBy: { at: "desc" }, take: 14 })).reverse();
 
+/** What clients wrote just before the server stopped, or while the AI was down, and nobody answered yet. */
+export async function unanswered(userId: string, since: Date) {
+  const from = new Date(Math.max(since.getTime(), Date.now() - 2 * 3_600_000));
+  const chats = await db.chat.findMany({ where: { userId, draft: null, clientWrote: true, lastMessageAt: { gte: from } }, include: { ...everything, messages: { where: { author: { not: "SYSTEM" } }, orderBy: { at: "desc" }, take: 1 } } });
+  return chats.flatMap((c) => {
+    const last = c.messages[0];
+    return last?.author === "CLIENT" && last.at >= from && modeOf(c) !== "OFF" && (!c.handover || wasDown(c.handover)) ? [{ chatId: c.id, messageId: last.id }] : [];
+  });
+}
+
 /** Runs after the message is saved, so nobody waits for it. */
 export async function answerClient(chatId: string, messageId: string) {
   const start = await db.chat.findUnique({ where: { id: chatId }, include: everything });

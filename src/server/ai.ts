@@ -1,12 +1,17 @@
 /** Talks to the language models of OpenRouter and Groq, and keeps personal details away from them. */
 import type { Assistant } from "@/lib/types";
 import type { Run } from "./ai-log";
+import { askAgent } from "./text-agent";
 
 /**
  * Free models that can use tools, tried in this order. Set OPENROUTER_MODEL to use another one.
  * Do not add scaledown/toolcall: it only calls tools and never writes a message.
  */
-const FREE_MODELS = ["recursive/flint-v1.1:free", "z-ai/glm-5.3:free", "google/gemma-4-31b-it:free"];
+const FREE_MODELS = ["google/gemma-4-31b-it:free", "z-ai/glm-5.3:free"];
+/** Free, but it often needs minutes. */
+const SLOW_MODEL = "recursive/flint-v1.1:free";
+/** Answers in seconds and is never busy, but each answer costs a little of the ElevenLabs plan, so free models are asked first. */
+const AGENT = "elevenlabs/gemini-3.5-flash";
 /** Groq is free too and answers within seconds. With its key it is asked first, and OpenRouter when it is busy. */
 const GROQ = "groq/";
 const GROQ_MODEL = `${GROQ}openai/gpt-oss-120b`;
@@ -14,6 +19,8 @@ const models = () => [
   ...(process.env.OPENROUTER_API_KEY && process.env.OPENROUTER_MODEL ? [process.env.OPENROUTER_MODEL] : []),
   ...(process.env.GROQ_API_KEY ? [GROQ_MODEL] : []),
   ...(process.env.OPENROUTER_API_KEY && !process.env.OPENROUTER_MODEL ? FREE_MODELS : []),
+  ...(process.env.ELEVENLABS_API_KEY && process.env.ELEVENLABS_TEXT !== "off" ? [AGENT] : []),
+  ...(process.env.OPENROUTER_API_KEY && !process.env.OPENROUTER_MODEL ? [SLOW_MODEL] : []),
 ];
 export const aiReady = () => models().length > 0;
 export type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
@@ -29,11 +36,25 @@ export class AiDown extends Error {}
 export const wasDown = (handover: string | null) => /^the (AI (is (busy|not set up)|took too long|stopped working|account)|free AI messages)/.test(handover ?? "");
 
 type Good = { text: string; calls: ToolCall[] };
-/** After this long without an answer, the next model starts too and the first good answer wins. */
-export const patience = { ms: 20_000 };
+/** After this long without an answer, the next model starts too, up to three at once, and the first good answer wins. */
+export const patience = { ms: 5000 };
 
 async function ask(model: string, messages: Turn[], tools: object[], run: Run, end: number, won: AbortSignal): Promise<Good | AiDown | null> {
-  const began = Date.now();
+  const began = Date.now(), input = { messages: messages.length };
+  if (model === AGENT) try {
+    const answer = await askAgent(messages, tools as Parameters<typeof askAgent>[1], AbortSignal.any([won, AbortSignal.timeout(Math.max(1000, Math.min(end - began, 40_000)))]));
+    const ok = !!answer.text || answer.calls.length > 0;
+    await run.step({ type: "MODEL", name: model, ok, ms: Date.now() - began, input, output: { text: answer.text, tools: answer.calls.map((c) => c.function.name) } });
+    if (ok) return answer;
+    rest(model, 60);
+    return null;
+  } catch (e) {
+    const problem = won.aborted ? "another model was faster" : e instanceof Error ? e.message.slice(0, 300) : "error";
+    await run.step({ type: "MODEL", name: model, ok: false, ms: Date.now() - began, input, output: { problem } });
+    // Without credits it does not work for the rest of the month.
+    if (!won.aborted) rest(model, /quota|credit|401|402/i.test(problem) ? 3600 : 60);
+    return null;
+  }
   let status = 0, problem = "", data: Answer = null;
   try {
     const groq = model.startsWith(GROQ);
@@ -59,11 +80,11 @@ async function ask(model: string, messages: Turn[], tools: object[], run: Run, e
   const ok = !problem && (!!text || calls.length > 0);
   await run.step({
     type: "MODEL", name: model, ok, ms: Date.now() - began, tokensIn: data?.usage?.prompt_tokens, tokensOut: data?.usage?.completion_tokens,
-    input: { messages: messages.length }, output: ok ? { text, tools: calls.map((c) => c.function.name) } : { ...(status ? { status } : {}), problem: (problem || `empty answer (${choice?.finish_reason ?? "no choice"})`).slice(0, 300) },
+    input, output: ok ? { text, tools: calls.map((c) => c.function.name) } : { ...(status ? { status } : {}), problem: (problem || `empty answer (${choice?.finish_reason ?? "no choice"})`).slice(0, 300) },
   });
   if (ok) return { text, calls };
   // The other service may still work.
-  const only = !(process.env.GROQ_API_KEY && process.env.OPENROUTER_API_KEY);
+  const only = models().every((m) => m === SLOW_MODEL || FREE_MODELS.includes(m) || m === process.env.OPENROUTER_MODEL) || models().length === 1;
   if (only && /per-day/i.test(problem)) return new AiDown("the free AI messages for today are used up");
   if (only && (status === 401 || status === 402)) return new AiDown("the AI account does not work");
   if (!won.aborted) rest(model, [401, 402, 404].includes(status) || /per-day/i.test(problem) ? 600 : 60);
@@ -82,7 +103,7 @@ export async function complete(messages: Turn[], tools: object[], run: Run, end:
       if (queue[0] === "pause") {
         // Everyone was asked once. Wait for who is still thinking, then a moment, then ask again.
         if (!running.size) { queue.shift(); await new Promise((done) => setTimeout(done, 3000)); continue; }
-      } else if (queue.length && running.size < 2) {
+      } else if (queue.length && running.size < 3) {
         const model = queue.shift()!;
         running.set(model, ask(model, messages, tools, run, end, winner.signal).then((result) => ({ model, result })));
       }

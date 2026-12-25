@@ -5,6 +5,7 @@ import type { User } from "../src/generated/prisma/client";
 
 const url = process.env.TEST_DATABASE_URL ?? "";
 if (!/@(localhost|127\.0\.0\.1)[:/]/.test(url)) throw new Error("TEST_DATABASE_URL must be a local database: the tests delete everything in it");
+process.env.ELEVENLABS_TEXT = "off";
 process.env.DATABASE_URL = url; process.env.OPENROUTER_API_KEY = "test"; process.env.ELEVENLABS_API_KEY = "";
 
 let db: typeof import("../src/server/db").db, actions: typeof import("../src/server/actions"), state: typeof import("../src/server/state"), ws: typeof import("../src/server/workspace");
