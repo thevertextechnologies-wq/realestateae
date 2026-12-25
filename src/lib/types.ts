@@ -1,0 +1,199 @@
+/** The shapes the API sends to the screens. */
+export type Role = "OWNER" | "MANAGER" | "AGENT" | "COORDINATOR" | "ACCOUNTANT";
+
+export type WhatsAppStatus = "CONNECTED" | "DISCONNECTED";
+/** OFF: people write everything. SUGGEST: AI drafts, a person sends. AUTO: AI answers by itself. */
+export type AiMode = "OFF" | "SUGGEST" | "AUTO";
+
+/** Every user has their own number, inbox and AI settings. */
+export type WhatsAppConnection = { status: WhatsAppStatus; number: string; connectedAt: number | null };
+
+export type User = {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  role: Role;
+  jobTitle: string;
+  /** RERA broker registration number. */
+  brn: string;
+  brnExpiry: string;
+  active: boolean;
+  whatsapp: WhatsAppConnection;
+  aiMode: AiMode;
+  /** After a missed WhatsApp call, the client gets a link to talk to the AI in the browser. */
+  aiCalls: boolean;
+};
+
+export type ClientKind = "BUYER" | "TENANT" | "OWNER" | "INVESTOR";
+export type Client = {
+  id: string;
+  name: string;
+  phone: string;
+  email: string;
+  kind: ClientKind;
+  nationality: string;
+  language: string;
+  agentId: string;
+  notes: string;
+  /** Agreed to WhatsApp messages. Without it we only answer, never write first. */
+  optIn: boolean;
+  createdAt: number;
+};
+
+export type LeadStage = "NEW" | "CONTACTED" | "VIEWING" | "OFFER" | "WON" | "LOST";
+export type Purpose = "SALE" | "RENT";
+export type Source = "PROPERTY_FINDER" | "BAYUT" | "DUBIZZLE" | "WHATSAPP" | "WEBSITE" | "REFERRAL" | "WALK_IN";
+export type Lead = {
+  id: string;
+  clientId: string;
+  agentId: string;
+  stage: LeadStage;
+  source: Source;
+  purpose: Purpose;
+  area: string;
+  propertyType: string;
+  beds: number;
+  budget: number;
+  listingId: string | null;
+  followUpOn: string | null;
+  notes: string;
+  createdAt: number;
+  firstReplyMinutes: number | null;
+};
+
+export type ListingStatus = "DRAFT" | "PUBLISHED" | "RESERVED" | "CLOSED";
+export type Listing = {
+  id: string;
+  ref: string;
+  title: string;
+  purpose: Purpose;
+  propertyType: string;
+  area: string;
+  building: string;
+  beds: number;
+  baths: number;
+  sizeSqft: number;
+  price: number;
+  offPlan: boolean;
+  handover: string;
+  permitNumber: string;
+  permitExpiry: string;
+  portals: Source[];
+  status: ListingStatus;
+  agentId: string;
+  ownerId: string | null;
+  description: string;
+  createdAt: number;
+};
+
+export type ViewingStatus = "PLANNED" | "DONE" | "CANCELLED" | "NO_SHOW";
+export type Viewing = {
+  id: string;
+  leadId: string;
+  listingId: string;
+  agentId: string;
+  startsAt: number;
+  status: ViewingStatus;
+  feedback: string;
+};
+
+export type DealStage = "OFFER" | "FORM_F" | "NOC" | "TRANSFER" | "COMPLETED";
+export type DealDocument = { name: string; done: boolean };
+export type Instalment = { id: string; label: string; percent: number; dueOn: string; paid: boolean };
+export type Deal = {
+  id: string;
+  ref: string;
+  leadId: string;
+  listingId: string;
+  agentId: string;
+  purpose: Purpose;
+  price: number;
+  commissionPercent: number;
+  /** The agent's share of the commission; the rest is the brokerage's. */
+  agentSharePercent: number;
+  stage: DealStage;
+  documents: DealDocument[];
+  instalments: Instalment[];
+  commissionReceived: boolean;
+  createdAt: number;
+  closedOn: string | null;
+};
+
+export type TaskStatus = "TODO" | "DOING" | "DONE";
+export type Priority = "LOW" | "MEDIUM" | "HIGH";
+export type Task = { id: string; title: string; details: string; status: TaskStatus; priority: Priority; dueOn: string | null; assigneeId: string; createdAt: number };
+
+export type MessageAuthor = "CLIENT" | "PERSON" | "AI" | "SYSTEM";
+export type Message = { id: string; author: MessageAuthor; body: string; at: number };
+export type Chat = {
+  id: string;
+  /** Whose WhatsApp number this conversation is on. */
+  userId: string;
+  clientId: string;
+  /** Empty: follow the user's own setting. */
+  aiMode: AiMode | null;
+  /** Why the AI stepped back and a person is needed. */
+  handover: string | null;
+  draft: string | null;
+  unread: number;
+  clientWrote: boolean;
+  last: Message | null;
+};
+
+export type CallOutcome = "ANSWERED" | "MISSED";
+/** WEB: the client opened the AI call link. */
+export type CallChannel = "PHONE" | "WHATSAPP" | "WEB";
+export type Call = {
+  id: string;
+  clientId: string;
+  userId: string;
+  direction: "IN" | "OUT";
+  channel: CallChannel;
+  handledBy: "PERSON" | "AI";
+  outcome: CallOutcome;
+  seconds: number;
+  at: number;
+  summary: string;
+  transcript: { who: "AI" | "CLIENT" | "PERSON"; text: string }[];
+};
+
+export type Activity = { id: string; userId: string; text: string; at: number };
+
+export type Assistant = {
+  name: string;
+  greeting: string;
+  languages: string[];
+  hoursFrom: string;
+  hoursTo: string;
+  /** "ALWAYS" or only outside working hours. */
+  when: "ALWAYS" | "AFTER_HOURS";
+  handoverWords: string;
+  mayBookViewings: boolean;
+  maySendListings: boolean;
+  voice: string;
+  recordCalls: boolean;
+  knowledge: { id: string; question: string; answer: string }[];
+};
+
+export type Company = { name: string; orn: string; trn: string; phone: string; address: string; permitWarningDays: number; defaultCommission: number; defaultAgentShare: number };
+
+export type Database = {
+  currentUserId: string;
+  company: Company;
+  assistant: Assistant;
+  /** An AI key is set on the server. */
+  aiReady: boolean;
+  users: User[];
+  clients: Client[];
+  leads: Lead[];
+  listings: Listing[];
+  viewings: Viewing[];
+  deals: Deal[];
+  tasks: Task[];
+  chats: Chat[];
+  calls: Call[];
+  activity: Activity[];
+  /** Company totals for the reports, without any contents. */
+  stats: { sentByAi: number; sentByPeople: number; missedCalls: Record<string, number> };
+};

@@ -1,0 +1,70 @@
+@import "tailwindcss";
+
+/* Vertex palette, the same as the other portals: charcoal ink on warm cream, red for actions, orange as accent. */
+@theme {
+  --font-sans: var(--font-vinsans), ui-sans-serif, "Segoe UI", "Noto Sans Arabic", system-ui, sans-serif;
+  --color-ink: #1a1f29;
+  --color-muted: #5a6170;
+  --color-line: #e4ddd0;
+  --color-canvas: #f7f3ea;
+  --color-silk: #fffdf9;
+  --color-navy: #1a1f29;
+  --color-navy-deep: #0f131a;
+  --color-brand: #cb3f30;
+  --color-brand-dark: #a93225;
+  --color-brand-soft: #fbe9e6;
+  --color-gold: #f1a934;
+  --color-gold-soft: #fdf2dc;
+  --color-gold-dark: #8a5400;
+  --color-sky: #3572a6;
+  --color-sky-soft: #e3edf6;
+  --color-sky-dark: #24547d;
+  --color-teal: #2f9c95;
+  --color-teal-soft: #dcf1ef;
+  --color-teal-dark: #1c6963;
+  --color-violet: #8a6bbf;
+  --color-violet-soft: #ede7f7;
+  --color-violet-dark: #5d418f;
+  --color-leaf: #6da643;
+  --color-leaf-soft: #e8f3df;
+  --color-leaf-dark: #3f6d1f;
+  --animate-pop: pop 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-shimmer: shimmer 1.6s linear infinite;
+  @keyframes pop { from { opacity: 0; transform: translateY(10px) scale(0.98); } to { opacity: 1; transform: none; } }
+  @keyframes shimmer { from { background-position: -200% 0; } to { background-position: 200% 0; } }
+}
+
+@utility glass {
+  background: linear-gradient(145deg, rgb(255 255 255 / 0.96), rgb(255 253 249 / 0.88));
+  border: 1px solid rgb(26 31 41 / 0.1);
+  box-shadow: 0 1px 2px rgb(26 31 41 / 0.05), 0 20px 44px -28px rgb(26 31 41 / 0.3);
+}
+@utility inset-panel {
+  background: rgb(26 31 41 / 0.035);
+  border: 1px solid rgb(26 31 41 / 0.07);
+}
+@utility dark-panel {
+  background: linear-gradient(160deg, #262d3a, #10141b);
+  color: var(--color-silk);
+}
+@utility skeleton {
+  background: linear-gradient(90deg, rgb(26 31 41 / 0.05) 0%, rgb(26 31 41 / 0.12) 50%, rgb(26 31 41 / 0.05) 100%);
+  background-size: 200% 100%;
+  animation: var(--animate-shimmer);
+}
+@utility no-scrollbar { scrollbar-width: none; &::-webkit-scrollbar { display: none; } }
+
+@layer base {
+  html { color-scheme: light; }
+  body { @apply bg-canvas font-sans text-ink antialiased; background-image: linear-gradient(120deg, #f6f3ea, #fbf8f1 48%, #fdf1e6); background-attachment: fixed; }
+  button:not(:disabled), select, summary { cursor: pointer; }
+  ::selection { background: rgb(203 63 48 / 0.22); }
+  :focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+  * { scrollbar-width: thin; scrollbar-color: rgb(26 31 41 / 0.28) transparent; }
+  dialog { margin: auto; }
+  dialog[open] { animation: var(--animate-pop); }
+  dialog::backdrop { background: rgb(12 15 20 / 0.55); }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+  }
+}

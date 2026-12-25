@@ -1,0 +1,73 @@
+/** What one person may see, in the shapes of src/lib/types.ts. */
+import { canOpen } from "@/lib/config";
+import type { Assistant, Chat, Database, DealDocument, Message, User as PublicUser } from "@/lib/types";
+import type { Chat as ChatRow, Message as MessageRow, User } from "@/generated/prisma/client";
+import { db } from "./db";
+import { refuse } from "./errors";
+
+export const isManager = (u: User) => u.role === "OWNER" || u.role === "MANAGER";
+export const dateOnly = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
+export const toDate = (day: string | null | undefined) => (day ? new Date(`${day}T00:00:00Z`) : null);
+
+const publicUser = (u: User): PublicUser => ({
+  id: u.id, name: u.name, email: u.email, phone: u.phone, role: u.role, jobTitle: u.jobTitle, brn: u.brn, brnExpiry: dateOnly(u.brnExpiry) ?? "", active: u.active,
+  whatsapp: { status: u.whatsappNumber ? "CONNECTED" : "DISCONNECTED", number: u.whatsappNumber ?? "", connectedAt: u.whatsappConnectedAt?.getTime() ?? null }, aiMode: u.aiMode, aiCalls: u.aiCalls,
+});
+const toChat = (c: ChatRow, last?: MessageRow): Chat => ({ id: c.id, userId: c.userId, clientId: c.clientId, aiMode: c.aiMode, handover: c.handover, draft: c.draft, unread: c.unread, clientWrote: c.clientWrote, last: last ? toMessage(last) : null });
+const toMessage = (m: MessageRow): Message => ({ id: m.id, author: m.author, body: m.body, at: m.at.getTime() });
+
+export async function loadState(me: User): Promise<Database> {
+  const { companyId } = me;
+  const may = (path: string) => canOpen(me.role, path);
+  const mine = me.role === "AGENT" ? { companyId, agentId: me.id } : { companyId };
+  const own = isManager(me) ? { companyId } : { companyId, userId: me.id };
+  const reports = may("/reports");
+  const newest = { createdAt: "desc" } as const;
+  const [company, users, clients, leads, listings, viewings, deals, tasks, chats, calls, activity, sent, missed] = await Promise.all([
+    db.company.findUniqueOrThrow({ where: { id: companyId } }),
+    db.user.findMany({ where: { companyId }, orderBy: { createdAt: "asc" } }),
+    db.client.findMany({ where: mine, orderBy: newest }),
+    db.lead.findMany({ where: mine, orderBy: newest }),
+    db.listing.findMany({ where: { companyId }, orderBy: newest }),
+    may("/viewings") ? db.viewing.findMany({ where: mine, orderBy: { startsAt: "asc" } }) : [],
+    may("/deals") ? db.deal.findMany({ where: mine, orderBy: newest, include: { instalments: { orderBy: { dueOn: "asc" } } } }) : [],
+    db.task.findMany({ where: { companyId }, orderBy: newest }),
+    db.chat.findMany({ where: own, orderBy: { lastMessageAt: "desc" }, include: { messages: { orderBy: { at: "desc" }, take: 1 }, client: true } }),
+    db.call.findMany({ where: own, orderBy: { at: "desc" }, take: 500, include: { client: true } }),
+    isManager(me) ? db.activity.findMany({ where: { companyId }, orderBy: { at: "desc" }, take: 30 }) : [],
+    reports ? db.message.groupBy({ by: ["author"], where: { chat: { companyId } }, _count: true }) : [],
+    reports ? db.call.groupBy({ by: ["userId"], where: { companyId, outcome: "MISSED" }, _count: true }) : [],
+  ]);
+  // Chats and calls stay readable after a client moved to a colleague.
+  const talking = [...chats, ...calls].map((x) => x.client).filter((c) => !clients.some((k) => k.id === c.id));
+  const known = [...clients, ...new Map(talking.map((c) => [c.id, c])).values()];
+  const talksWith = new Set([...chats, ...calls].map((x) => x.clientId));
+  return {
+    currentUserId: me.id,
+    company: { name: company.name, orn: company.orn, trn: company.trn, phone: company.phone, address: company.address, permitWarningDays: company.permitWarningDays, defaultCommission: company.defaultCommission, defaultAgentShare: company.defaultAgentShare },
+    assistant: company.assistant as Assistant,
+    aiReady: !!process.env.OPENROUTER_API_KEY,
+    users: users.map(publicUser),
+    clients: known.map((c) => {
+      // The accountant needs names on deals, not the clients' private details.
+      const hide = !may("/clients") && !talksWith.has(c.id);
+      return { id: c.id, name: c.name, phone: hide ? "" : c.phone, email: hide ? "" : c.email, kind: c.kind, nationality: hide ? "" : c.nationality, language: c.language, agentId: c.agentId, notes: hide ? "" : c.notes, optIn: c.optIn, createdAt: c.createdAt.getTime() };
+    }),
+    leads: leads.map((l) => ({ id: l.id, clientId: l.clientId, agentId: l.agentId, stage: l.stage, source: l.source, purpose: l.purpose, area: l.area, propertyType: l.propertyType, beds: l.beds, budget: l.budget, listingId: l.listingId, followUpOn: dateOnly(l.followUpOn), notes: may("/leads") ? l.notes : "", createdAt: l.createdAt.getTime(), firstReplyMinutes: l.firstReplyMinutes })),
+    listings: listings.map((l) => ({ id: l.id, ref: l.ref, title: l.title, purpose: l.purpose, propertyType: l.propertyType, area: l.area, building: l.building, beds: l.beds, baths: l.baths, sizeSqft: l.sizeSqft, price: l.price, offPlan: l.offPlan, handover: dateOnly(l.handover) ?? "", permitNumber: l.permitNumber, permitExpiry: dateOnly(l.permitExpiry) ?? "", portals: l.portals, status: l.status, agentId: l.agentId, ownerId: l.ownerId, description: l.description, createdAt: l.createdAt.getTime() })),
+    viewings: viewings.map((v) => ({ id: v.id, leadId: v.leadId, listingId: v.listingId, agentId: v.agentId, startsAt: v.startsAt.getTime(), status: v.status, feedback: v.feedback })),
+    deals: deals.map((d) => ({ id: d.id, ref: d.ref, leadId: d.leadId, listingId: d.listingId, agentId: d.agentId, purpose: d.purpose, price: d.price, commissionPercent: d.commissionPercent, agentSharePercent: d.agentSharePercent, stage: d.stage, documents: d.documents as DealDocument[], commissionReceived: d.commissionReceived, closedOn: dateOnly(d.closedOn), createdAt: d.createdAt.getTime(), instalments: d.instalments.map((i) => ({ id: i.id, label: i.label, percent: i.percent, dueOn: dateOnly(i.dueOn)!, paid: i.paid })) })),
+    tasks: tasks.map((t) => ({ id: t.id, title: t.title, details: t.details, status: t.status, priority: t.priority, dueOn: dateOnly(t.dueOn), assigneeId: t.assigneeId, createdAt: t.createdAt.getTime() })),
+    chats: chats.map((c) => toChat(c, c.messages[0])),
+    calls: calls.map((c) => ({ id: c.id, clientId: c.clientId, userId: c.userId, direction: c.direction, channel: c.channel, handledBy: c.byAi ? "AI" as const : "PERSON" as const, outcome: c.outcome, seconds: c.seconds, at: c.at.getTime(), summary: c.summary, transcript: c.transcript as Database["calls"][number]["transcript"] })),
+    activity: activity.map((a) => ({ id: a.id, userId: a.userId, text: a.text, at: a.at.getTime() })),
+    stats: { sentByAi: sent.find((s) => s.author === "AI")?._count ?? 0, sentByPeople: sent.find((s) => s.author === "PERSON")?._count ?? 0, missedCalls: Object.fromEntries(missed.map((m) => [m.userId, m._count])) },
+  };
+}
+
+export async function loadMessages(me: User, chatId: string): Promise<{ chat: Chat; messages: Message[] }> {
+  const chat = await db.chat.findFirst({ where: { id: chatId, companyId: me.companyId, ...(isManager(me) ? {} : { userId: me.id }) } });
+  if (!chat) return refuse("This chat was not found", 404);
+  const rows = await db.message.findMany({ where: { chatId }, orderBy: { at: "desc" }, take: 200 });
+  return { chat: toChat(chat, rows[0]), messages: rows.reverse().map(toMessage) };
+}

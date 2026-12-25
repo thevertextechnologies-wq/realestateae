@@ -1,0 +1,426 @@
+// Every business table carries companyId, and every query filters on it.
+// Money is in whole dirhams.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+  runtime  = "nodejs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  OWNER
+  MANAGER
+  AGENT
+  COORDINATOR
+  ACCOUNTANT
+}
+
+enum AiMode {
+  OFF
+  SUGGEST
+  AUTO
+}
+
+enum ClientKind {
+  BUYER
+  TENANT
+  OWNER
+  INVESTOR
+}
+
+enum LeadStage {
+  NEW
+  CONTACTED
+  VIEWING
+  OFFER
+  WON
+  LOST
+}
+
+enum Purpose {
+  SALE
+  RENT
+}
+
+enum Source {
+  PROPERTY_FINDER
+  BAYUT
+  DUBIZZLE
+  WHATSAPP
+  WEBSITE
+  REFERRAL
+  WALK_IN
+}
+
+enum ListingStatus {
+  DRAFT
+  PUBLISHED
+  RESERVED
+  CLOSED
+}
+
+enum ViewingStatus {
+  PLANNED
+  DONE
+  CANCELLED
+  NO_SHOW
+}
+
+enum DealStage {
+  OFFER
+  FORM_F
+  NOC
+  TRANSFER
+  COMPLETED
+}
+
+enum TaskStatus {
+  TODO
+  DOING
+  DONE
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum MessageAuthor {
+  CLIENT
+  PERSON
+  AI
+  SYSTEM
+}
+
+enum CallChannel {
+  PHONE
+  WHATSAPP
+  WEB
+}
+
+enum CallOutcome {
+  ANSWERED
+  MISSED
+}
+
+enum Direction {
+  IN
+  OUT
+}
+
+model Company {
+  id                String   @id @default(cuid())
+  name              String
+  orn               String   @default("")
+  trn               String   @default("")
+  phone             String   @default("")
+  address           String   @default("")
+  permitWarningDays Int      @default(14)
+  defaultCommission Float    @default(2)
+  defaultAgentShare Float    @default(50)
+  /// Last numbers given out.
+  listingCounter    Int      @default(1000)
+  dealCounter       Int      @default(200)
+  /// The AI assistant's settings, checked by the API before saving.
+  assistant         Json
+  createdAt         DateTime @default(now())
+
+  users    User[]
+  clients  Client[]
+  leads    Lead[]
+  listings Listing[]
+  viewings Viewing[]
+  deals    Deal[]
+  tasks    Task[]
+  chats    Chat[]
+  calls    Call[]
+  activity Activity[]
+}
+
+model User {
+  id                  String    @id @default(cuid())
+  companyId           String
+  company             Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name                String
+  email               String    @unique
+  passwordHash        String
+  mustChangePassword  Boolean   @default(true)
+  phone               String    @default("")
+  role                Role
+  jobTitle            String    @default("")
+  brn                 String    @default("")
+  brnExpiry           DateTime? @db.Date
+  active              Boolean   @default(true)
+  whatsappNumber      String?   @unique
+  whatsappConnectedAt DateTime?
+  aiMode              AiMode    @default(SUGGEST)
+  aiCalls             Boolean   @default(false)
+  createdAt           DateTime  @default(now())
+
+  sessions Session[]
+  clients  Client[]
+  leads    Lead[]
+  listings Listing[]
+  viewings Viewing[]
+  deals    Deal[]
+  tasks    Task[]
+  chats    Chat[]
+  calls    Call[]
+  activity Activity[]
+
+  @@index([companyId])
+}
+
+/// Only a hash of the cookie is stored, so a leaked table cannot be used to sign in.
+model Session {
+  tokenHash String   @id
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model RateLimit {
+  key     String   @id
+  count   Int
+  resetAt DateTime
+}
+
+model Client {
+  id          String     @id @default(cuid())
+  companyId   String
+  company     Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  agentId     String
+  agent       User       @relation(fields: [agentId], references: [id])
+  name        String
+  phone       String
+  email       String     @default("")
+  kind        ClientKind
+  nationality String     @default("")
+  language    String     @default("English")
+  notes       String     @default("")
+  optIn       Boolean    @default(false)
+  createdAt   DateTime   @default(now())
+
+  leads    Lead[]
+  listings Listing[]
+  chats    Chat[]
+  calls    Call[]
+
+  @@unique([companyId, phone])
+  @@index([companyId, agentId])
+}
+
+model Lead {
+  id                String    @id @default(cuid())
+  companyId         String
+  company           Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  clientId          String
+  client            Client    @relation(fields: [clientId], references: [id])
+  agentId           String
+  agent             User      @relation(fields: [agentId], references: [id])
+  listingId         String?
+  listing           Listing?  @relation(fields: [listingId], references: [id])
+  stage             LeadStage @default(NEW)
+  source            Source
+  purpose           Purpose
+  area              String
+  propertyType      String
+  beds              Int
+  budget            Int
+  followUpOn        DateTime? @db.Date
+  notes             String    @default("")
+  firstReplyMinutes Int?
+  createdAt         DateTime  @default(now())
+
+  viewings Viewing[]
+  deals    Deal[]
+
+  @@index([companyId, stage])
+  @@index([clientId])
+}
+
+model Listing {
+  id           String        @id @default(cuid())
+  companyId    String
+  company      Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  agentId      String
+  agent        User          @relation(fields: [agentId], references: [id])
+  ownerId      String?
+  owner        Client?       @relation(fields: [ownerId], references: [id])
+  ref          String
+  title        String
+  purpose      Purpose
+  propertyType String
+  area         String
+  building     String
+  beds         Int
+  baths        Int
+  sizeSqft     Int
+  price        Int
+  offPlan      Boolean       @default(false)
+  handover     DateTime?     @db.Date
+  permitNumber String        @default("")
+  permitExpiry DateTime?     @db.Date
+  portals      Source[]
+  status       ListingStatus @default(DRAFT)
+  description  String        @default("")
+  createdAt    DateTime      @default(now())
+
+  leads    Lead[]
+  viewings Viewing[]
+  deals    Deal[]
+
+  @@unique([companyId, ref])
+  @@index([companyId, status])
+}
+
+model Viewing {
+  id        String        @id @default(cuid())
+  companyId String
+  company   Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  leadId    String
+  lead      Lead          @relation(fields: [leadId], references: [id])
+  listingId String
+  listing   Listing       @relation(fields: [listingId], references: [id])
+  agentId   String
+  agent     User          @relation(fields: [agentId], references: [id])
+  startsAt  DateTime
+  status    ViewingStatus @default(PLANNED)
+  feedback  String        @default("")
+  createdAt DateTime      @default(now())
+
+  @@index([companyId, startsAt])
+}
+
+model Deal {
+  id                 String    @id @default(cuid())
+  companyId          String
+  company            Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  leadId             String
+  lead               Lead      @relation(fields: [leadId], references: [id])
+  listingId          String
+  listing            Listing   @relation(fields: [listingId], references: [id])
+  agentId            String
+  agent              User      @relation(fields: [agentId], references: [id])
+  ref                String
+  purpose            Purpose
+  price              Int
+  commissionPercent  Float
+  agentSharePercent  Float
+  stage              DealStage @default(OFFER)
+  /// [{ name, done }]
+  documents          Json
+  commissionReceived Boolean   @default(false)
+  closedOn           DateTime? @db.Date
+  createdAt          DateTime  @default(now())
+
+  instalments Instalment[]
+
+  @@unique([companyId, ref])
+  @@index([companyId, stage])
+}
+
+model Instalment {
+  id      String   @id @default(cuid())
+  dealId  String
+  deal    Deal     @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  label   String
+  percent Float
+  dueOn   DateTime @db.Date
+  paid    Boolean  @default(false)
+
+  @@index([dealId])
+}
+
+model Task {
+  id         String     @id @default(cuid())
+  companyId  String
+  company    Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  assigneeId String
+  assignee   User       @relation(fields: [assigneeId], references: [id])
+  title      String
+  details    String     @default("")
+  status     TaskStatus @default(TODO)
+  priority   Priority   @default(MEDIUM)
+  dueOn      DateTime?  @db.Date
+  createdAt  DateTime   @default(now())
+
+  @@index([companyId, status])
+}
+
+/// A conversation between one user's number and one client.
+model Chat {
+  id            String   @id @default(cuid())
+  companyId     String
+  company       Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User     @relation(fields: [userId], references: [id])
+  clientId      String
+  client        Client   @relation(fields: [clientId], references: [id])
+  /// Empty: follow the user's own setting.
+  aiMode        AiMode?
+  /// Why the AI stepped back.
+  handover      String?
+  draft         String?
+  unread        Int      @default(0)
+  /// The client has written at least once, so we may answer.
+  clientWrote   Boolean  @default(false)
+  lastMessageAt DateTime @default(now())
+
+  messages Message[]
+
+  @@unique([userId, clientId])
+  @@index([companyId, lastMessageAt])
+}
+
+model Message {
+  id     String        @id @default(cuid())
+  chatId String
+  chat   Chat          @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  author MessageAuthor
+  body   String
+  at     DateTime      @default(now())
+
+  @@index([chatId, at])
+}
+
+model Call {
+  id         String      @id @default(cuid())
+  companyId  String
+  company    Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  clientId   String
+  client     Client      @relation(fields: [clientId], references: [id])
+  userId     String
+  user       User        @relation(fields: [userId], references: [id])
+  direction  Direction
+  channel    CallChannel
+  byAi       Boolean     @default(false)
+  outcome    CallOutcome
+  seconds    Int         @default(0)
+  summary    String      @default("")
+  /// [{ who, text }]
+  transcript Json        @default("[]")
+  at         DateTime    @default(now())
+
+  @@index([companyId, at])
+}
+
+model Activity {
+  id        String   @id @default(cuid())
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  text      String
+  at        DateTime @default(now())
+
+  @@index([companyId, at])
+}
